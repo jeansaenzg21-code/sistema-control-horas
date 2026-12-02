@@ -31,7 +31,6 @@ type TabKey = 'general' | 'areas' | 'presupuestos'
 
 type PresupuestoLista = ResumenPresupuesto
 
-const VIGENCIA_SOLICITUD_APROBADA = 10 * 24 * 60 * 60 * 1000
 const PRIORIDAD_SOLICITUD: Record<PresupuestoLista['estado'], number> = {
   EN_REVISION: 0,
   OBSERVADO: 1,
@@ -101,7 +100,6 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
   const [busquedaSolicitudes, setBusquedaSolicitudes] = useState('')
   const [divisionSolicitudes, setDivisionSolicitudes] = useState<number | null>(null)
   const [paginaSolicitudes, setPaginaSolicitudes] = useState(1)
-  const [ahoraSolicitudes, setAhoraSolicitudes] = useState(() => Date.now())
   const POR_PAGINA_SOLICITUDES = 8
   const [accionandoPresupuesto, setAccionandoPresupuesto] = useState(false)
   const [avisoPresupuesto, setAvisoPresupuesto] = useState<{ ok: boolean; texto: string } | null>(null)
@@ -346,26 +344,13 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
 
   useEffect(() => { setPaginaPresupuestos(1) }, [pendientesRevision.length])
 
-  useEffect(() => {
-    if (tab !== 'presupuestos') return
-    const actualizar = () => setAhoraSolicitudes(Date.now())
-    const intervalo = window.setInterval(actualizar, 30_000)
-    window.addEventListener('focus', actualizar)
-    return () => {
-      window.clearInterval(intervalo)
-      window.removeEventListener('focus', actualizar)
-    }
-  }, [tab])
-
   const solicitudes = useMemo(() => clientesCartera
     .flatMap((cliente) => (presupuestosPorCliente[cliente.id] ?? []).map((presupuesto) => ({ cliente, presupuesto })))
-    .filter(({ presupuesto }) => presupuesto.estado !== 'APROBADO' ||
-      ahoraSolicitudes - fechaSolicitud(presupuesto) < VIGENCIA_SOLICITUD_APROBADA)
     .sort((a, b) =>
       PRIORIDAD_SOLICITUD[a.presupuesto.estado] - PRIORIDAD_SOLICITUD[b.presupuesto.estado] ||
       fechaSolicitud(b.presupuesto) - fechaSolicitud(a.presupuesto) ||
       b.presupuesto.id - a.presupuesto.id
-    ), [clientesCartera, presupuestosPorCliente, ahoraSolicitudes])
+    ), [clientesCartera, presupuestosPorCliente])
   const solicitudesDivision = solicitudes.filter(({ cliente }) => divisionSolicitudes === null || Number(cliente.area_id) === divisionSolicitudes)
   const solicitudesFiltradas = solicitudesDivision.filter(({cliente,presupuesto}) => {
     if (filtroPresupuestos === 'pendientes' && presupuesto.estado !== 'EN_REVISION') return false
@@ -410,7 +395,6 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
 
             onClick={() => {
               if (boton.key === 'presupuestos' && tab !== 'presupuestos') {
-                setAhoraSolicitudes(Date.now())
                 setPaginaSolicitudes(1)
               }
               setTab(boton.key)
@@ -483,7 +467,7 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
               <section className={styles.panel}>
                 <div className={styles.heading}>
                   <h3><ClipboardList size={21} />Presupuestos por revisar <span className={styles.count}>{presupuestosQuery.data ? pendientesRevisionGeneral.length : '…'}</span></h3>
-                  <button type="button" className={styles.action} onClick={() => { setFiltroPresupuestos('pendientes'); setPaginaSolicitudes(1); setAhoraSolicitudes(Date.now()); setTab('presupuestos') }}>Ver todos →</button>
+                  <button type="button" className={styles.action} onClick={() => { setFiltroPresupuestos('pendientes'); setPaginaSolicitudes(1); setTab('presupuestos') }}>Ver todos →</button>
                 </div>
                 <div className={styles.tableScroll}>
                   <table className={styles.table}>
@@ -654,7 +638,7 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
           <section className={styles.budgetMetrics} aria-label="Indicadores de presupuestos">
             {[
               { titulo: 'Por aprobar', valor: String(solicitudesDivision.filter(x => x.presupuesto.estado === 'EN_REVISION').length), subtitulo: 'Enviados a revisión', icono: ClipboardList, tono: 'ambar' },
-              { titulo: 'Aprobados', valor: String(solicitudesDivision.filter(x => x.presupuesto.estado === 'APROBADO').length), subtitulo: 'Aprobados en los últimos 10 días', icono: CheckCircle2, tono: 'verde' },
+              { titulo: 'Aprobados', valor: String(solicitudesDivision.filter(x => x.presupuesto.estado === 'APROBADO').length), subtitulo: 'Aprobados vigentes', icono: CheckCircle2, tono: 'verde' },
               { titulo: 'Observados', valor: String(solicitudesDivision.filter(x => x.presupuesto.estado === 'OBSERVADO').length), subtitulo: 'Requieren seguimiento', icono: AlertTriangle, tono: 'rosa' },
               { titulo: 'Presupuestos', valor: String(solicitudesDivision.length), subtitulo: 'Registros disponibles', icono: Layers3, tono: 'violeta' },
             ].map(({ titulo, valor, subtitulo, icono: Icono, tono }) => (
@@ -679,7 +663,7 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
           <div className={styles.budgetMain} data-detail-open={Boolean(presupuestoSeleccionado)}>
             <section className={`min-w-0 overflow-hidden ${styles.surface}`}>
               <div className={styles.heading}>
-                <div className={styles.chartTitle}><span className={styles.chartIcon}><Layers3 size={22} /></span><div><h3>Solicitudes presupuestarias</h3><p>Primero las solicitudes en revisión. Las aprobadas se muestran durante 10 días.</p></div></div>
+                <div className={styles.chartTitle}><span className={styles.chartIcon}><Layers3 size={22} /></span><div><h3>Solicitudes presupuestarias</h3><p>Primero las solicitudes en revisión. Las aprobadas se mantienen en la lista.</p></div></div>
                 <span className={styles.budgetCount}>{solicitudesFiltradas.length} presupuestos</span>
               </div>
               <div className={styles.budgetTableScroll}><table className={styles.budgetTable}>
