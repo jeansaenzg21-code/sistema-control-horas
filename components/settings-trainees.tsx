@@ -9,7 +9,7 @@ type Trainee = {
   id: number; nombre: string; usuario: string; correo: string; inicio: string; vencimiento: string
   activo: number; vencido: number; sugerir_conversion: number
 }
-type Edicion = 'alta' | Trainee | null
+type Edicion = { modo: 'alta' } | { modo: 'editar' | 'convertir'; trainee: Trainee } | null
 const control = 'block w-full min-w-0 max-w-full rounded-lg border border-border bg-background px-3 py-2 text-sm'
 const boton = 'rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50'
 
@@ -70,15 +70,21 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
 
   function guardar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault()
+    if (!edicion) return
     const campos = Object.fromEntries(new FormData(evento.currentTarget))
-    if (edicion === 'alta') void enviar({ ...campos, accion: 'alta' }, 'Cuenta trainee creada.')
-    else if (edicion) void enviar({ ...campos, accion: 'convertir', usuario_id: edicion.id }, 'Cuenta convertida a practicante. Su historial se conservó.')
+    if (edicion.modo === 'alta') void enviar({ ...campos, accion: 'alta' }, 'Cuenta trainee creada.')
+    else if (edicion.modo === 'editar') void enviar({ ...campos, accion: 'editar', usuario_id: edicion.trainee.id }, 'Datos del trainee actualizados.')
+    else void enviar({ ...campos, accion: 'convertir', usuario_id: edicion.trainee.id }, 'Cuenta convertida a practicante. Su historial se conservó.')
   }
+
+  const trainee = edicion && edicion.modo !== 'alta' ? edicion.trainee : null
+  const titulo = edicion?.modo === 'alta' ? 'Crear cuenta de trainee' : edicion?.modo === 'editar' ? 'Editar trainee' : 'Convertir a practicante'
+  const textoBoton = edicion?.modo === 'alta' ? 'Crear cuenta' : edicion?.modo === 'editar' ? 'Guardar cambios' : 'Confirmar conversión'
 
   return <section className="space-y-3 rounded-2xl border border-border bg-card p-4">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-2"><GraduationCap size={21} className="text-violet-400" /><h2 className="text-base font-semibold">Trainees de la división</h2></div>
-      <button type="button" className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground" onClick={() => { setError(''); setEdicion('alta') }} disabled={guardando}><Plus size={17} /> Nuevo trainee</button>
+      <button type="button" className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground" onClick={() => { setError(''); setEdicion({ modo: 'alta' }) }} disabled={guardando}><Plus size={17} /> Nuevo trainee</button>
     </header>
     <dialog
       ref={dialogo}
@@ -89,20 +95,24 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
       }}
       className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/60"
     >
-    {edicion && <form key={edicion === 'alta' ? 'alta' : edicion.id} onSubmit={guardar} className="grid min-w-0 gap-4 p-4 sm:p-6">
-      <h3 id="trainee-dialogo-titulo" className="text-lg font-semibold">{edicion === 'alta' ? 'Crear cuenta de trainee' : 'Convertir a practicante'}</h3>
+    {edicion && <form key={edicion.modo === 'alta' ? 'alta' : `${edicion.modo}-${edicion.trainee.id}`} onSubmit={guardar} className="grid min-w-0 gap-4 p-4 sm:p-6">
+      <h3 id="trainee-dialogo-titulo" className="text-lg font-semibold">{titulo}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-      <label className="grid min-w-0 content-start gap-2 text-sm"><span>Nombre completo</span><input name="nombre" autoComplete="name" className={control} maxLength={150} required /></label>
-      <label className="grid min-w-0 content-start gap-2 text-sm"><span>{edicion === 'alta' ? 'Correo temporal' : 'Correo oficial'}</span><input type="email" name="correo" className={control} maxLength={100} required /></label>
-      {edicion === 'alta' ? <>
-        <label className="grid min-w-0 content-start gap-2 text-sm"><span>Usuario</span><input name="usuario" autoComplete="username" className={control} maxLength={50} required /></label>
-        <label className="grid min-w-0 content-start gap-2 text-sm"><span>Contraseña (DNI o carnet de extranjería)</span><input type="password" autoComplete="new-password" name="password" inputMode="numeric" pattern="[0-9]{8,9}" maxLength={9} className={control} required /></label>
-      </> : <label className="grid min-w-0 content-start gap-2 text-sm"><span>DNI o carnet de extranjería (contraseña inicial)</span><input type="password" name="dni" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{8,9}" maxLength={9} className={control} required /></label>}
+      <label className="grid min-w-0 content-start gap-2 text-sm"><span>Nombre completo</span><input name="nombre" autoComplete="name" className={control} maxLength={150} defaultValue={trainee?.nombre ?? ''} required /></label>
+      <label className="grid min-w-0 content-start gap-2 text-sm"><span>{edicion.modo === 'convertir' ? 'Correo oficial' : 'Correo'}</span><input type="email" name="correo" className={control} maxLength={150} defaultValue={trainee?.correo ?? ''} required /></label>
+      {edicion.modo !== 'convertir' && <label className="grid min-w-0 content-start gap-2 text-sm"><span>Usuario</span><input name="usuario" autoComplete="username" className={control} maxLength={50} defaultValue={trainee?.usuario ?? ''} required /></label>}
+      {edicion.modo === 'alta' && <label className="grid min-w-0 content-start gap-2 text-sm"><span>Contraseña (DNI o carnet de extranjería)</span><input type="password" autoComplete="new-password" name="password" inputMode="numeric" pattern="[0-9]{8,9}" maxLength={9} className={control} required /></label>}
+      {edicion.modo === 'editar' && <label className="grid min-w-0 content-start gap-2 text-sm"><span>Nueva contraseña (opcional)</span><input type="password" autoComplete="new-password" name="password" className={control} maxLength={72} placeholder="Dejar vacío para conservar la actual" /></label>}
+      {edicion.modo === 'convertir' && <label className="grid min-w-0 content-start gap-2 text-sm"><span>DNI o carnet de extranjería (contraseña inicial)</span><input type="password" name="dni" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{8,9}" maxLength={9} className={control} required /></label>}
+      {edicion.modo === 'editar' && <>
+        <label className="grid min-w-0 content-start gap-2 text-sm"><span>Inicio</span><input type="date" name="trainee_inicio" className={control} defaultValue={trainee?.inicio ?? ''} required /></label>
+        <label className="grid min-w-0 content-start gap-2 text-sm"><span>Vencimiento</span><input type="date" name="trainee_vence" className={control} defaultValue={trainee?.vencimiento ?? ''} required /></label>
+      </>}
 </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
         <button type="button" className={boton} onClick={() => { setEdicion(null); setError('') }} disabled={guardando}>Cancelar</button>
-        <button type="submit" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50" disabled={guardando}>{guardando ? 'Guardando…' : edicion === 'alta' ? 'Crear cuenta' : 'Confirmar conversión'}</button>
+        <button type="submit" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50" disabled={guardando}>{guardando ? 'Guardando…' : textoBoton}</button>
       </footer>
     </form>}
     </dialog>
@@ -117,7 +127,8 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
             <p className="text-xs text-muted-foreground">{!fila.activo ? 'De baja' : fila.vencido ? 'Acceso vencido' : 'Activo'} · Alta {fila.inicio} · Vencimiento {fila.vencimiento}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {Boolean(fila.activo) && Boolean(fila.sugerir_conversion) && <button type="button" className={boton} disabled={guardando} onClick={() => { setError(''); setEdicion(fila) }}>Convertir a practicante</button>}
+            <button type="button" className={boton} disabled={guardando} onClick={() => { setError(''); setEdicion({ modo: 'editar', trainee: fila }) }}>Editar</button>
+            {Boolean(fila.activo) && Boolean(fila.sugerir_conversion) && <button type="button" className={boton} disabled={guardando} onClick={() => { setError(''); setEdicion({ modo: 'convertir', trainee: fila }) }}>Convertir a practicante</button>}
             <button type="button" className={boton + ' text-destructive'} disabled={guardando} onClick={() => {
               if (window.confirm('¿Eliminar definitivamente esta cuenta trainee? Se borrarán sus datos y registros; esta acción no se puede deshacer.')) void enviar({ accion: 'eliminar', usuario_id: fila.id }, 'Cuenta trainee eliminada.')
             }}>Eliminar</button>

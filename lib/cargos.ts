@@ -1,5 +1,5 @@
 export type TipoCargo = 'JEFE' | 'GERENTE' | 'SUPERVISOR' | 'PERSONAL'
-export type RolPorCargo = 'JEFE_AREA' | 'SUPERVISOR' | 'PERSONAL'
+export type RolPorCargo = 'JEFE_AREA' | 'SUPERVISOR' | 'PERSONAL' | 'SOCIO'
 
 export function normalizarCargo(valor: unknown): string {
   return String(valor ?? '')
@@ -30,14 +30,16 @@ export function esGerentePorCargo(valor: unknown): boolean {
 }
 
 export function esTraineePorCargo(valor: unknown): boolean {
-  return normalizarCargo(valor).includes('TRAINEE')
+  return /\bTRAINEE?\b/.test(normalizarCargo(valor))
 }
 
 export function clasificarRolPorCargo(
   valor: unknown,
   opciones: { areaYaTieneJefe?: boolean; areaTieneJefeEnImportacion?: boolean } = {},
 ): RolPorCargo {
-  const tipo = tipoCargo(valor)
+  const cargo = normalizarCargo(valor)
+  if (/\bSOCIO\b/.test(cargo)) return 'SOCIO'
+  const tipo = tipoCargo(cargo)
   if (tipo === 'JEFE') return opciones.areaYaTieneJefe || opciones.areaTieneJefeEnImportacion ? 'SUPERVISOR' : 'JEFE_AREA'
   if (tipo === 'GERENTE' && !opciones.areaYaTieneJefe && !opciones.areaTieneJefeEnImportacion) return 'JEFE_AREA'
   if (tipo === 'SUPERVISOR' || tipo === 'GERENTE') return 'SUPERVISOR'

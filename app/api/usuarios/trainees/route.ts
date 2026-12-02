@@ -4,11 +4,11 @@ import type { RowDataPacket, ResultSetHeader } from 'mysql2/promise'
 import pool from '@/lib/db'
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
 import { esAdministrador } from '@/lib/permisos'
-import { hashearPassword } from '@/lib/validacion-password'
+import { hashearPassword, validarPassword } from '@/lib/validacion-password'
 import { eliminarUsuarioCompleto } from '@/lib/eliminacion-registros'
 
 const HOY = 'DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)'
-const correoValido = (correo: string) => correo.length <= 100 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)
+const correoValido = (correo: string) => correo.length <= 150 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)
 const error = (mensaje: string, status: number) => NextResponse.json({ error: mensaje }, { status })
 
 async function contexto(request: Request) {
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
   const areaId = Number(cuerpo.area_id)
   const usuarioId = Number(cuerpo.usuario_id)
   if (!Number.isInteger(areaId) || areaId <= 0) return error('División inválida.', 400)
-  if (accion !== 'alta' && accion !== 'convertir' && accion !== 'eliminar') return error('Acción inválida.', 400)
+  if (accion !== 'alta' && accion !== 'editar' && accion !== 'convertir' && accion !== 'eliminar') return error('Acción inválida.', 400)
   if (accion !== 'alta' && (!Number.isInteger(usuarioId) || usuarioId <= 0)) return error('Cuenta inválida.', 400)
 
   const texto = (valor: unknown) => typeof valor === 'string' ? valor.trim() : ''
@@ -56,6 +56,9 @@ export async function POST(request: Request) {
   const usuario = texto(cuerpo.usuario)
   const dni = texto(cuerpo.dni)
   const password = typeof cuerpo.password === 'string' ? cuerpo.password : ''
+  const inicio = texto(cuerpo.trainee_inicio)
+  const vencimiento = texto(cuerpo.trainee_vence)
+  const fechaValida = (valor: string) => /^\d{4}-\d{2}-\d{2}$/.test(valor) && !Number.isNaN(Date.parse(`${valor}T00:00:00Z`))
   if (accion !== 'eliminar' && !correoValido(correo)) return error('Ingresa un correo válido.', 400)
   if (accion === 'alta' && (!nombre || nombre.length > 150)) {
     return error('Ingresa el nombre completo del trainee.', 400)
@@ -69,10 +72,28 @@ export async function POST(request: Request) {
   if (accion === 'alta' && Buffer.byteLength(password) > 72) {
     return error('La contraseña no puede superar los 72 bytes.', 400)
   }
-  if (accion === 'convertir' && (!nombre || nombre.length > 120 || !/^\d{8,9}$/.test(dni))) {
+  if (accion === 'convertir' && (!nombre || nombre.length > 150 || !/^\d{8,9}$/.test(dni))) {
     return error('Ingresa el nombre completo y un DNI de 8 dígitos o carnet de extranjería de 9 dígitos.', 400)
   }
-  const hash = accion === 'eliminar' ? null : await hashearPassword(accion === 'alta' ? password : dni)
+  if (accion === 'editar' && (!nombre || nombre.length > 150)) {
+    return error('Ingresa el nombre completo del trainee.', 400)
+  }
+  if (accion === 'editar' && (!usuario || usuario.length > 50)) {
+    return error('Ingresa un usuario de hasta 50 caracteres.', 400)
+  }
+  if (accion === 'editar' && (inicio || vencimiento)) {
+    if (!fechaValida(inicio) || !fechaValida(vencimiento)) return error('Ingresa fechas válidas de inicio y vencimiento.', 400)
+    if (vencimiento < inicio) return error('El vencimiento no puede ser anterior al inicio.', 400)
+  }
+  if (accion === 'editar' && password) {
+    const validacion = validarPassword(password)
+    if (!validacion.ok) return error(validacion.error || 'La contraseña no es válida.', 400)
+    if (Buffer.byteLength(password) > 72) return error('La contraseña no puede superar los 72 bytes.', 400)
+  }
+  const passwordParaHash = accion === 'alta' ? password : accion === 'editar' ? password : dni
+  const hash = accion === 'eliminar' || (accion === 'editar' && !password)
+    ? null
+    : await hashearPassword(passwordParaHash)
   const db = await pool.getConnection()
   let confirmada = false
   try {
@@ -89,20 +110,31 @@ export async function POST(request: Request) {
     let antes: Record<string, unknown> | null = null
     if (accion !== 'alta') {
       const [filas] = await db.query<RowDataPacket[]>(
-        `SELECT correo, activo, DATE_ADD(trainee_inicio, INTERVAL 3 MONTH) <= ${HOY} AS puede_convertir
+        `SELECT nombre, correo, usuario, activo,
+                DATE_FORMAT(trainee_inicio, '%Y-%m-%d') AS inicio,
+                DATE_FORMAT(trainee_vence, '%Y-%m-%d') AS vencimiento,
+                DATE_ADD(trainee_inicio, INTERVAL 3 MONTH) <= ${HOY} AS puede_convertir
            FROM usuarios WHERE id = ? AND area_id = ? AND trainee_inicio IS NOT NULL FOR UPDATE`,
         [usuarioId, areaId],
       )
       const cuenta = filas[0]
       if (!cuenta) return error('La cuenta trainee no está en esta división.', 404)
-      antes = { correo: cuenta.correo, activo: Boolean(cuenta.activo) }
+      antes = {
+        nombre: cuenta.nombre,
+        correo: cuenta.correo,
+        usuario: cuenta.usuario,
+        inicio: cuenta.inicio,
+        vencimiento: cuenta.vencimiento,
+        activo: Boolean(cuenta.activo),
+      }
       if (accion === 'convertir' && (!cuenta.puede_convertir || !cuenta.activo)) return error('La cuenta debe seguir habilitada y haber cumplido tres meses.', 409)
       if (accion === 'convertir' && correo === cuenta.correo) return error('Ingresa el nuevo correo oficial del practicante.', 400)
     }
     if (accion !== 'eliminar') {
+      const usuarioParaChequeo = accion === 'convertir' ? correo : usuario
       const [duplicados] = await db.query<RowDataPacket[]>(
         'SELECT id FROM usuarios WHERE (usuario = ? OR correo = ?) AND id <> ? LIMIT 1',
-        [accion === 'alta' ? usuario : correo, correo, accion === 'alta' ? 0 : usuarioId],
+        [usuarioParaChequeo, correo, accion === 'alta' ? 0 : usuarioId],
       )
       if (duplicados.length) return error('Ese usuario o correo ya está asociado a una cuenta.', 409)
     }
@@ -113,6 +145,13 @@ export async function POST(request: Request) {
         [nombre, correo, usuario, hash, areaId, area.hoy, area.vencimiento],
       )
       cuentaId = creado.insertId
+    } else if (accion === 'editar') {
+      const campos = ['nombre = ?', 'correo = ?', 'usuario = ?']
+      const valores: Array<string | null> = [nombre, correo, usuario]
+      if (hash) { campos.push('password_hash = ?'); valores.push(hash) }
+      if (inicio && vencimiento) { campos.push('trainee_inicio = ?', 'trainee_vence = ?'); valores.push(inicio, vencimiento) }
+      await db.query(`UPDATE usuarios SET ${campos.join(', ')} WHERE id = ?`, [...valores, usuarioId])
+      if (hash) await db.query('DELETE FROM sesiones WHERE usuario_id = ?', [usuarioId])
     } else if (accion === 'convertir') {
       await db.query(
         `UPDATE usuarios SET nombre = ?, correo = ?, usuario = ?, password_hash = ?,
@@ -125,7 +164,13 @@ export async function POST(request: Request) {
       await eliminarUsuarioCompleto(db, usuarioId, acceso.usuario.id)
     }
     if (accion === 'convertir') await db.query('DELETE FROM sesiones WHERE usuario_id = ?', [usuarioId])
-    const despues = accion === 'eliminar' ? { eliminado: true } : accion === 'alta' ? { nombre, correo, usuario, vencimiento: area.vencimiento } : { correo, cargo: 'PRACTICANTE' }
+    const despues = accion === 'eliminar'
+      ? { eliminado: true }
+      : accion === 'alta'
+        ? { nombre, correo, usuario, vencimiento: area.vencimiento }
+        : accion === 'editar'
+          ? { nombre, correo, usuario, inicio: inicio || antes?.inicio || null, vencimiento: vencimiento || antes?.vencimiento || null }
+          : { correo, cargo: 'PRACTICANTE' }
     await db.query(
       'INSERT INTO auditoria (empresa_id, usuario_id, accion, entidad, entidad_id, antes, despues) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [acceso.empresaId, acceso.usuario.id, 'TRAINEE_' + accion.toUpperCase(), 'usuario', cuentaId, antes ? JSON.stringify(antes) : null, JSON.stringify(despues)],

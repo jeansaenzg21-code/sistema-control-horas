@@ -41,6 +41,8 @@ interface ResultadoImportacion {
   omitidos: number
   jefes?: number
   supervisores?: number
+  socios?: number
+  divisiones_creadas?: string[]
   errores: Array<{ fila: number; error: string }>
 }
 
@@ -360,7 +362,16 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
         onClose()
         return
       }
-      setResultado({ creados: data.creados ?? 0, actualizados: data.actualizados ?? 0, omitidos: data.omitidos ?? 0, jefes: data.jefes ?? 0, supervisores: data.supervisores ?? 0, errores })
+      setResultado({
+        creados: data.creados ?? 0,
+        actualizados: data.actualizados ?? 0,
+        omitidos: data.omitidos ?? 0,
+        jefes: data.jefes ?? 0,
+        supervisores: data.supervisores ?? 0,
+        socios: data.socios ?? 0,
+        divisiones_creadas: Array.isArray(data.divisiones_creadas) ? data.divisiones_creadas : [],
+        errores,
+      })
       await cargarUsuarios()
     } catch {
       setMensaje({ tipo: 'error', texto: 'Error de conexión al importar.' })
@@ -460,7 +471,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
           {tipoArchivo === 'xlsx' && filas && (
             <div className="flex items-center gap-2 rounded-lg border border-[#7c3aed]/25 bg-[#7c3aed]/[0.06] px-3 py-2 text-[10px] text-muted-foreground">
               <KeyRound size={13} className="shrink-0 text-[#c4b5fd]" />
-              <span>El documento se conserva con ocho dígitos (DNI) o nueve (carnet de extranjería). Al reimportar se actualizan nombre, correo, documento, división y cargo de las cuentas existentes; su contraseña actual se conserva.</span>
+              <span>El documento se conserva con ocho dígitos (DNI) o nueve (carnet de extranjería). Al reimportar se actualizan nombre, correo, documento, división y cargo de las cuentas existentes; su contraseña actual se conserva. Si falta una división se crea automáticamente, y si el correo viene vacío o repetido se genera uno interno único.</span>
             </div>
           )}
 
@@ -517,8 +528,14 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
                 {resultado.actualizados ? ` · ${resultado.actualizados} actualizado(s)` : ''}
                 {resultado.jefes ? ` · ${resultado.jefes} jefe(s)` : ''}
                 {resultado.supervisores ? ` · ${resultado.supervisores} supervisor(es)` : ''}
+                {resultado.socios ? ` · ${resultado.socios} socio(s)` : ''}
                 {resultado.omitidos > 0 && ` · ${resultado.omitidos} ya existente(s) omitido(s)`}
               </div>
+              {resultado.divisiones_creadas && resultado.divisiones_creadas.length > 0 && (
+                <p className="mt-1 text-[11px] text-emerald-400">
+                  Divisiones creadas: {resultado.divisiones_creadas.join(', ')}
+                </p>
+              )}
               {resultado.errores.length > 0 && (
                 <>
                   <p className="mt-1 text-[11px] text-rose-400">{resultado.errores.length} fila(s) necesitan atención.</p>
