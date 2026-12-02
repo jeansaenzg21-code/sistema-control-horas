@@ -49,6 +49,14 @@ export async function eliminarUsuarioCompleto(
     await conexion.query('DELETE FROM proyecto_participantes WHERE usuario_id = ?', [usuarioId])
   }
 
+  if (await tablaExiste('clientes_asignaciones')) {
+    await conexion.query('DELETE FROM clientes_asignaciones WHERE usuario_id = ?', [usuarioId])
+  }
+
+  if (await tablaExiste('clientes_solicitudes_asistente')) {
+    await conexion.query('DELETE FROM clientes_solicitudes_asistente WHERE solicitante_id = ?', [usuarioId])
+  }
+
   await conexion.query('UPDATE actividades SET revisado_por = NULL WHERE revisado_por = ?', [usuarioId])
   await conexion.query('DELETE FROM actividades WHERE usuario_id = ?', [usuarioId])
 

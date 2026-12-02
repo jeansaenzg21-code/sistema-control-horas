@@ -116,12 +116,12 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
             <p className="break-all text-xs text-muted-foreground">{fila.correo} · {fila.usuario}</p>
             <p className="text-xs text-muted-foreground">{!fila.activo ? 'De baja' : fila.vencido ? 'Acceso vencido' : 'Activo'} · Alta {fila.inicio} · Vencimiento {fila.vencimiento}</p>
           </div>
-          {Boolean(fila.activo) && <div className="flex flex-wrap gap-2">
-            {Boolean(fila.sugerir_conversion) && <button type="button" className={boton} disabled={guardando} onClick={() => { setError(''); setEdicion(fila) }}>Convertir a practicante</button>}
+          <div className="flex flex-wrap gap-2">
+            {Boolean(fila.activo) && Boolean(fila.sugerir_conversion) && <button type="button" className={boton} disabled={guardando} onClick={() => { setError(''); setEdicion(fila) }}>Convertir a practicante</button>}
             <button type="button" className={boton + ' text-destructive'} disabled={guardando} onClick={() => {
-              if (window.confirm('¿Dar de baja esta cuenta? Se revocará su acceso y se conservará su historial.')) void enviar({ accion: 'baja', usuario_id: fila.id }, 'Cuenta dada de baja.')
-            }}>Dar de baja</button>
-          </div>}
+              if (window.confirm('¿Eliminar definitivamente esta cuenta trainee? Se borrarán sus datos y registros; esta acción no se puede deshacer.')) void enviar({ accion: 'eliminar', usuario_id: fila.id }, 'Cuenta trainee eliminada.')
+            }}>Eliminar</button>
+          </div>
         </li>)}</ul>}
   </section>
 }

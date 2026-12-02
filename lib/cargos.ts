@@ -29,6 +29,10 @@ export function esGerentePorCargo(valor: unknown): boolean {
   return tipoCargo(valor) === 'GERENTE'
 }
 
+export function esTraineePorCargo(valor: unknown): boolean {
+  return normalizarCargo(valor).includes('TRAINEE')
+}
+
 export function clasificarRolPorCargo(
   valor: unknown,
   opciones: { areaYaTieneJefe?: boolean; areaTieneJefeEnImportacion?: boolean } = {},

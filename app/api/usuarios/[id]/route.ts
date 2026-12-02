@@ -331,7 +331,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404 })
     }
     if (usuarioObjetivo.trainee_inicio != null) {
-      return NextResponse.json({ error: 'Da de baja la cuenta desde Trainees de la división.' }, { status: 409 })
+      return NextResponse.json({ error: 'Elimina esta cuenta desde Trainees de la división.' }, { status: 409 })
     }
     if (jefeUsuario && (
       String(usuarioObjetivo.rol) !== 'PERSONAL'

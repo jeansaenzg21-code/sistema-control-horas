@@ -5,6 +5,7 @@ import pool from '@/lib/db'
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
 import { esAdministrador } from '@/lib/permisos'
 import { hashearPassword } from '@/lib/validacion-password'
+import { eliminarUsuarioCompleto } from '@/lib/eliminacion-registros'
 
 const HOY = 'DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)'
 const correoValido = (correo: string) => correo.length <= 100 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)
@@ -46,7 +47,7 @@ export async function POST(request: Request) {
   const areaId = Number(cuerpo.area_id)
   const usuarioId = Number(cuerpo.usuario_id)
   if (!Number.isInteger(areaId) || areaId <= 0) return error('División inválida.', 400)
-  if (accion !== 'alta' && accion !== 'convertir' && accion !== 'baja') return error('Acción inválida.', 400)
+  if (accion !== 'alta' && accion !== 'convertir' && accion !== 'eliminar') return error('Acción inválida.', 400)
   if (accion !== 'alta' && (!Number.isInteger(usuarioId) || usuarioId <= 0)) return error('Cuenta inválida.', 400)
 
   const texto = (valor: unknown) => typeof valor === 'string' ? valor.trim() : ''
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
   const usuario = texto(cuerpo.usuario)
   const dni = texto(cuerpo.dni)
   const password = typeof cuerpo.password === 'string' ? cuerpo.password : ''
-  if (accion !== 'baja' && !correoValido(correo)) return error('Ingresa un correo válido.', 400)
+  if (accion !== 'eliminar' && !correoValido(correo)) return error('Ingresa un correo válido.', 400)
   if (accion === 'alta' && (!nombre || nombre.length > 150)) {
     return error('Ingresa el nombre completo del trainee.', 400)
   }
@@ -71,7 +72,7 @@ export async function POST(request: Request) {
   if (accion === 'convertir' && (!nombre || nombre.length > 120 || !/^\d{8,9}$/.test(dni))) {
     return error('Ingresa el nombre completo y un DNI de 8 dígitos o carnet de extranjería de 9 dígitos.', 400)
   }
-  const hash = accion === 'baja' ? null : await hashearPassword(accion === 'alta' ? password : dni)
+  const hash = accion === 'eliminar' ? null : await hashearPassword(accion === 'alta' ? password : dni)
   const db = await pool.getConnection()
   let confirmada = false
   try {
@@ -83,7 +84,7 @@ export async function POST(request: Request) {
     )
     const area = areas[0]
     if (!area) return error('La división no pertenece a la empresa activa.', 404)
-    if (accion !== 'baja' && !area.activo) return error('La división está inactiva.', 409)
+    if (accion !== 'eliminar' && !area.activo) return error('La división está inactiva.', 409)
     let cuentaId = usuarioId
     let antes: Record<string, unknown> | null = null
     if (accion !== 'alta') {
@@ -97,9 +98,8 @@ export async function POST(request: Request) {
       antes = { correo: cuenta.correo, activo: Boolean(cuenta.activo) }
       if (accion === 'convertir' && (!cuenta.puede_convertir || !cuenta.activo)) return error('La cuenta debe seguir habilitada y haber cumplido tres meses.', 409)
       if (accion === 'convertir' && correo === cuenta.correo) return error('Ingresa el nuevo correo oficial del practicante.', 400)
-      if (accion === 'baja' && !cuenta.activo) return NextResponse.json({ ok: true })
     }
-    if (accion !== 'baja') {
+    if (accion !== 'eliminar') {
       const [duplicados] = await db.query<RowDataPacket[]>(
         'SELECT id FROM usuarios WHERE (usuario = ? OR correo = ?) AND id <> ? LIMIT 1',
         [accion === 'alta' ? usuario : correo, correo, accion === 'alta' ? 0 : usuarioId],
@@ -121,10 +121,11 @@ export async function POST(request: Request) {
         [nombre, correo, correo, hash, usuarioId],
       )
     } else {
-      await db.query('UPDATE usuarios SET activo = FALSE WHERE id = ?', [usuarioId])
+      await db.query('DELETE FROM sesiones WHERE usuario_id = ?', [usuarioId])
+      await eliminarUsuarioCompleto(db, usuarioId, acceso.usuario.id)
     }
-    if (accion !== 'alta') await db.query('DELETE FROM sesiones WHERE usuario_id = ?', [usuarioId])
-    const despues = accion === 'baja' ? { activo: false } : accion === 'alta' ? { nombre, correo, usuario, vencimiento: area.vencimiento } : { correo, cargo: 'PRACTICANTE' }
+    if (accion === 'convertir') await db.query('DELETE FROM sesiones WHERE usuario_id = ?', [usuarioId])
+    const despues = accion === 'eliminar' ? { eliminado: true } : accion === 'alta' ? { nombre, correo, usuario, vencimiento: area.vencimiento } : { correo, cargo: 'PRACTICANTE' }
     await db.query(
       'INSERT INTO auditoria (empresa_id, usuario_id, accion, entidad, entidad_id, antes, despues) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [acceso.empresaId, acceso.usuario.id, 'TRAINEE_' + accion.toUpperCase(), 'usuario', cuentaId, antes ? JSON.stringify(antes) : null, JSON.stringify(despues)],

@@ -5,7 +5,7 @@ import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
 import { esAdmin } from '@/lib/excepciones'
 import { NOMBRES_DIAS } from '@/lib/dias'
 import { horarioValido } from '@/lib/horarios'
-import { clasificarRolPorCargo, tipoCargo } from '@/lib/cargos'
+import { clasificarRolPorCargo, esTraineePorCargo, tipoCargo } from '@/lib/cargos'
 import { hashearPassword } from '@/lib/validacion-password'
 import { normalizarDni } from '@/lib/dni'
 
@@ -146,7 +146,8 @@ export async function POST(request: Request) {
       tiposPorArea.set(filaAreaId, info)
     }
 
-    const columnaTrainee = (await tieneColumnasTrainee()) ? 'u.trainee_inicio' : 'NULL'
+    const traineeHabilitado = await tieneColumnasTrainee()
+    const columnaTrainee = traineeHabilitado ? 'u.trainee_inicio' : 'NULL'
 
     type UsuarioImportado = {
       id: number
@@ -208,6 +209,7 @@ export async function POST(request: Request) {
         const contrasena = dni ?? String(f.contrasena ?? '')
         const correo = String(f.correo ?? '').trim()
         const cargo = cargoDeFila(f)
+        const esTrainee = esTraineePorCargo(cargo)
 
         if (!nombre || !usuario) { errores.push({ fila: numFila, error: 'Falta el nombre o el usuario.' }); continue }
         if (!contrasena) { errores.push({ fila: numFila, error: 'Falta la contraseña inicial.' }); continue }
@@ -241,7 +243,7 @@ export async function POST(request: Request) {
           continue
         }
         const existente = coincidencias[0]
-        if (existente?.trainee_inicio != null) {
+        if (existente?.trainee_inicio != null && !esTrainee) {
           errores.push({ fila: numFila, error: 'Convierte esta cuenta desde Trainees de la división.' })
           continue
         }
@@ -261,11 +263,22 @@ export async function POST(request: Request) {
             if (areaIdFila !== existente.area_id) { columnasActualizacion.push('area_id'); valoresActualizacion.push(areaIdFila) }
             if (cargo) { columnasActualizacion.push(cargoColumn ? 'cargo' : 'especialidad'); valoresActualizacion.push(cargo) }
             if (nuevoRol !== rolActual) { columnasActualizacion.push('rol'); valoresActualizacion.push(nuevoRol) }
-            if (columnasActualizacion.length > 0) {
+            if (columnasActualizacion.length > 0 || (esTrainee && traineeHabilitado)) {
               const conn = await pool.getConnection()
               try {
                 await conn.beginTransaction()
-                await conn.query(`UPDATE usuarios SET ${columnasActualizacion.map((columna) => `${columna} = ?`).join(', ')} WHERE id = ?`, [...valoresActualizacion, existente.id])
+                if (columnasActualizacion.length > 0) {
+                  await conn.query(`UPDATE usuarios SET ${columnasActualizacion.map((columna) => `${columna} = ?`).join(', ')} WHERE id = ?`, [...valoresActualizacion, existente.id])
+                }
+                if (esTrainee && traineeHabilitado) {
+                  await conn.query(
+                    `UPDATE usuarios SET cargo = 'TRAINEE',
+                       trainee_inicio = COALESCE(trainee_inicio, DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)),
+                       trainee_vence = COALESCE(trainee_vence, DATE_ADD(COALESCE(trainee_inicio, DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)), INTERVAL 3 MONTH))
+                     WHERE id = ?`,
+                    [existente.id]
+                  )
+                }
                 if (nuevoRol === 'JEFE_AREA' && jefeColumn) await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?', [existente.id, areaIdFila, context.activa.id])
                 await conn.commit()
               } catch (error) {
@@ -316,6 +329,15 @@ export async function POST(request: Request) {
             valores
           )
           const id = Number((result as { insertId: number }).insertId)
+          if (esTrainee && traineeHabilitado) {
+            await conn.query(
+              `UPDATE usuarios SET cargo = 'TRAINEE',
+                 trainee_inicio = DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR),
+                 trainee_vence = DATE_ADD(DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR), INTERVAL 3 MONTH)
+               WHERE id = ?`,
+              [id]
+            )
+          }
           if (rol === 'JEFE_AREA' && jefeColumn) await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?', [id, areaIdFila, context.activa.id])
           for (const h of horario) await conn.query('INSERT INTO horarios (usuario_id, dia_semana, hora_inicio, hora_fin) VALUES (?, ?, ?, ?)', [id, h.dia_semana, h.hora_inicio, h.hora_fin])
           await conn.commit()
