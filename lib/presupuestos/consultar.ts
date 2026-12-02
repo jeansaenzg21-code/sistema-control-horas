@@ -287,6 +287,8 @@ export async function obtenerPresupuestosPorCliente(
     }
     const totales = (analisis as { totales?: Record<string, number> } | null)?.totales ?? {}
     const observaciones = extraerObservaciones(analisis)
+    const sumaServicios = (origenes: ResumenServicio['origen'][]) =>
+      lista.filter((s) => origenes.includes(s.origen)).reduce((t, s) => t + s.horas, 0)
 
     const resumen: ResumenPresupuesto = {
       id: p.id,
@@ -300,9 +302,9 @@ export async function obtenerPresupuestosPorCliente(
       revisadoPor: p.revisado_nombre,
       revisadoEn: p.revisado_en === null ? null : String(p.revisado_en),
       totales: {
-        horasDetallado: Number(totales.horasDetallado ?? 0),
-        horasConsolidado: Number(totales.horasConsolidado ?? 0),
-        horasPresupuestadas: Number(totales.horasPresupuestadas ?? totales.horasDetallado ?? 0),
+        horasDetallado: Number(totales.horasDetallado ?? sumaServicios(['DETALLADO'])),
+        horasConsolidado: Number(totales.horasConsolidado ?? sumaServicios(['CONSOLIDADO'])),
+        horasPresupuestadas: Number(totales.horasPresupuestadas ?? sumaServicios(['DETALLADO', 'COMPLEMENTARIO'])),
         asignacionesPendientes: lista.reduce(
           (n, s) => n + s.asignaciones.filter((a) => a.estado === 'PENDIENTE_REVISION').length,
           0
