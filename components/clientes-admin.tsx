@@ -548,6 +548,7 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
 
             <CarteraDivisionGraficos
               clientes={clientesDivision}
+              areas={areas}
               categorias={resumenDivision.categorias}
               clientesEnRiesgo={clientesEnRiesgo}
               onAbrirCliente={revisarPresupuestosClienteDivision}

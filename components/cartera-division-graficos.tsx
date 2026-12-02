@@ -1,6 +1,5 @@
 'use client'
 
-import { useState } from 'react'
 import { AlertTriangle, ArrowRight, BarChart3, Layers3 } from 'lucide-react'
 import type { ClienteCartera } from './cartera-ui'
 import { formatoHoras } from '@/lib/utils'
@@ -15,15 +14,18 @@ const estados = [
 
 type Props = {
   clientes: ClienteCartera[]
+  areas: Array<{ id: number; nombre: string }>
   categorias: Record<(typeof estados)[number]['clave'], number>
   clientesEnRiesgo: ClienteCartera[]
   onAbrirCliente: (cliente: ClienteCartera) => void
   onVerRiesgo: () => void
 }
 
-export function CarteraDivisionGraficos({ clientes, categorias, clientesEnRiesgo, onAbrirCliente, onVerRiesgo }: Props) {
-  const [verTodas, setVerTodas] = useState(false)
+export function CarteraDivisionGraficos({ clientes, areas, categorias, clientesEnRiesgo, onAbrirCliente, onVerRiesgo }: Props) {
   const divisiones = new Map<number, { nombre: string; contratadas: number; consumidas: number }>()
+  for (const area of areas) {
+    divisiones.set(area.id, { nombre: area.nombre, contratadas: 0, consumidas: 0 })
+  }
   for (const cliente of clientes) {
     const grupo = divisiones.get(cliente.area_id) ?? { nombre: cliente.area_nombre, contratadas: 0, consumidas: 0 }
     grupo.contratadas += cliente.horasContratadas
@@ -47,10 +49,9 @@ export function CarteraDivisionGraficos({ clientes, categorias, clientesEnRiesgo
       <section className={styles.panel}>
         <div className={styles.heading}>
           <div className={styles.chartTitle}><span className={styles.chartIcon}><Layers3 size={20} /></span><div><h3>Uso de horas por división</h3><p>Consumo respecto a las horas contratadas</p></div></div>
-          {filas.length > 5 && <button type="button" className={styles.action} aria-expanded={verTodas} onClick={() => setVerTodas(!verTodas)}>{verTodas ? 'Ver menos' : 'Ver todas'} <ArrowRight size={14} /></button>}
         </div>
         <ul className={styles.divisionBars}>
-          {(verTodas ? filas : filas.slice(0, 5)).map(([id, fila]) => {
+          {filas.map(([id, fila]) => {
             const porcentaje = fila.contratadas ? fila.consumidas / fila.contratadas * 100 : null
             const banda = porcentaje === null ? undefined : porcentaje > 90 ? 'critico' : porcentaje > 70 ? 'alto' : 'normal'
             return <li key={id}>
