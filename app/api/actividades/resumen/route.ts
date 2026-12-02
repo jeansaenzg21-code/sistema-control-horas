@@ -21,8 +21,14 @@ import { columnaExiste } from '@/lib/esquema'
  */
 
 // Horas de una actividad, ya descontadas las pausas. Coincide con el calculo que
-// hacia el cliente: (fin - inicio) - pausas, nunca negativo.
-const HORAS = `GREATEST(0, TIMESTAMPDIFF(SECOND, a.inicio, COALESCE(a.fin, NOW())) - COALESCE(pa.segundos, 0)) / 3600`
+// hacian el cliente y la consolidacion: (fin - inicio) - pausas, nunca negativo.
+//
+// Solo cuentan las actividades CERRADAS. Antes se usaba COALESCE(a.fin, NOW()),
+// asi que una actividad que quedo abierta hace semanas seguia sumando todo el
+// tiempo transcurrido: el panel mostraba cientos de miles de horas mientras la
+// consolidacion mostraba las horas reales. Un registro en curso no es una hora
+// registrada; se contabiliza cuando se finaliza.
+const HORAS = `CASE WHEN a.fin IS NOT NULL THEN GREATEST(0, TIMESTAMPDIFF(SECOND, a.inicio, a.fin) - COALESCE(pa.segundos, 0)) / 3600 ELSE 0 END`
 
 const PAUSAS = `LEFT JOIN (
   SELECT p.actividad_id, SUM(TIMESTAMPDIFF(SECOND, p.inicio, COALESCE(p.fin, NOW()))) AS segundos

@@ -118,6 +118,9 @@
 .ad-empty { color: var(--ad-muted); padding: 15px; }
 .ad-billing { display: flex; align-items: center; justify-content: space-around; gap: 12px; padding: 5px 16px 17px; }
 .ad-ring { width: min(45%,148px); flex: none; position: relative; aspect-ratio: 1; }
+@media (min-width: 768px) {
+  .ad-ring { width: min(51%, 180px); }
+}
 .ad-ring svg { width: 100%; height: 100%; }
 .ad-ring > div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .ad-ring strong { font-size: clamp(18px,1.55vw,27px); }
