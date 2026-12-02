@@ -44,6 +44,8 @@ export type ResumenPresupuesto = {
   totales: {
     horasDetallado: number
     horasConsolidado: number
+    /** Horas contratadas: detallado + complementario, sin consolidados. */
+    horasPresupuestadas: number
     /** Lo que falta por confirmar antes de poder aprobar. */
     asignacionesPendientes: number
     observacionesBloqueantes: number
@@ -300,6 +302,7 @@ export async function obtenerPresupuestosPorCliente(
       totales: {
         horasDetallado: Number(totales.horasDetallado ?? 0),
         horasConsolidado: Number(totales.horasConsolidado ?? 0),
+        horasPresupuestadas: Number(totales.horasPresupuestadas ?? totales.horasDetallado ?? 0),
         asignacionesPendientes: lista.reduce(
           (n, s) => n + s.asignaciones.filter((a) => a.estado === 'PENDIENTE_REVISION').length,
           0

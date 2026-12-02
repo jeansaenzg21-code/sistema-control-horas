@@ -113,7 +113,7 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
   const etiqueta = (o: Registro | null, claves: string[], fallback = 'Sin identificar') => texto(valorDe(o, claves)) || fallback
   const horas = (o: Registro | null, claves: string[]): number | null => numero(valorDe(o, claves))
   const serviciosDe = (p: PresupuestoLista): Registro[] => p.servicios.map((s) => ({ id: s.id, origen: s.origen, nombre: s.nombre, horas: s.horas, nota: s.nota, proyectoId: s.proyectoId, asignaciones: s.asignaciones }) as Registro)
-  const horasPresupuesto = (p: PresupuestoLista): number => Number(p.totales.horasDetallado ?? 0)
+  const horasPresupuesto = (p: PresupuestoLista): number => Number(p.totales.horasPresupuestadas ?? p.totales.horasDetallado ?? 0)
 
 
   useEffect(() => { if (areas.length === 0) void cargarAreas() }, [areas.length, cargarAreas])
