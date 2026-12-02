@@ -2,6 +2,7 @@
 
 import { AlertTriangle, ArrowRight, BarChart3, Layers3 } from 'lucide-react'
 import type { ClienteCartera } from './cartera-ui'
+import { esAreaAnalizable } from '@/lib/areas-analisis'
 import { formatoHoras } from '@/lib/utils'
 import styles from './cartera-general.module.css'
 
@@ -24,9 +25,11 @@ type Props = {
 export function CarteraDivisionGraficos({ clientes, areas, categorias, clientesEnRiesgo, onAbrirCliente, onVerRiesgo }: Props) {
   const divisiones = new Map<number, { nombre: string; contratadas: number; consumidas: number }>()
   for (const area of areas) {
+    if (!esAreaAnalizable(area.nombre)) continue
     divisiones.set(area.id, { nombre: area.nombre, contratadas: 0, consumidas: 0 })
   }
   for (const cliente of clientes) {
+    if (!esAreaAnalizable(cliente.area_nombre)) continue
     const grupo = divisiones.get(cliente.area_id) ?? { nombre: cliente.area_nombre, contratadas: 0, consumidas: 0 }
     grupo.contratadas += cliente.horasContratadas
     grupo.consumidas += cliente.horasConsumidas

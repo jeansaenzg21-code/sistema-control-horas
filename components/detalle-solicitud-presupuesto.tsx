@@ -19,7 +19,7 @@ type Props = {
 
 export function DetalleSolicitudPresupuesto({ cliente, presupuesto, estado, soloLectura, procesando, aviso, onCerrar, onGestion, onAccion }: Props) {
   const { icono: IconoEstado, tono } = estadosPresupuesto[presupuesto.estado]
-  const accion = presupuesto.estado === 'EN_REVISION' ? 'APROBAR' : presupuesto.estado === 'APROBADO' ? 'ACTIVAR_BOLSAS' : null
+  const accion = presupuesto.estado === 'EN_REVISION' ? 'APROBAR' : null
 
   return (
     <aside className={styles.budgetDetail} aria-label="Detalle del presupuesto seleccionado">
