@@ -116,12 +116,18 @@ export async function GET(request: Request) {
     // una posicion de `params` y desplazaria los filtros de fecha y de usuario.
     const cargo = "COALESCE(NULLIF(u.cargo, ''), 'Sin cargo')"
 
+    const porClasificacion = searchParams.get('facturabilidad') === 'registrada'
+    const facturables = porClasificacion ? 'a.facturable = 1' : "a.estado = 'APROBADA' AND a.facturable = 1"
+    const noFacturables = porClasificacion
+      ? 'a.facturable = 0'
+      : "a.estado = 'RECHAZADA' OR (a.estado = 'APROBADA' AND a.facturable = 0)"
+
     // Una sola pasada de consultas agrupadas, no una por grafico.
     const [totales] = await pool.query<RowDataPacket[]>(
       `SELECT COUNT(*) AS registros,
               COALESCE(SUM(${HORAS}), 0) AS horas,
-              COALESCE(SUM(CASE WHEN a.estado = 'APROBADA' AND a.facturable = 1 THEN ${HORAS} ELSE 0 END), 0) AS horas_facturadas,
-              COALESCE(SUM(CASE WHEN a.estado = 'RECHAZADA' OR (a.estado = 'APROBADA' AND a.facturable = 0) THEN ${HORAS} ELSE 0 END), 0) AS horas_no_facturadas
+              COALESCE(SUM(CASE WHEN ${facturables} THEN ${HORAS} ELSE 0 END), 0) AS horas_facturadas,
+              COALESCE(SUM(CASE WHEN ${noFacturables} THEN ${HORAS} ELSE 0 END), 0) AS horas_no_facturadas
        ${base}`,
       params
     )
@@ -134,7 +140,7 @@ export async function GET(request: Request) {
       `SELECT ${cargo} AS cargo,
               COUNT(*) AS registros,
               COALESCE(SUM(${HORAS}), 0) AS horas,
-              COALESCE(SUM(CASE WHEN a.estado = 'APROBADA' AND a.facturable = 1 THEN ${HORAS} ELSE 0 END), 0) AS horas_facturable
+              COALESCE(SUM(CASE WHEN ${facturables} THEN ${HORAS} ELSE 0 END), 0) AS horas_facturable
        ${base}
        GROUP BY cargo
        ORDER BY horas DESC`,
@@ -146,8 +152,8 @@ export async function GET(request: Request) {
               COUNT(*) AS registros,
               SUM(CASE WHEN a.estado = 'PENDIENTE_APROBACION' THEN 1 ELSE 0 END) AS pendientes,
               COALESCE(SUM(${HORAS}), 0) AS horas,
-              COALESCE(SUM(CASE WHEN a.estado = 'APROBADA' AND a.facturable = 1 THEN ${HORAS} ELSE 0 END), 0) AS horas_facturadas,
-              COALESCE(SUM(CASE WHEN a.estado = 'RECHAZADA' OR (a.estado = 'APROBADA' AND a.facturable = 0) THEN ${HORAS} ELSE 0 END), 0) AS horas_no_facturadas
+              COALESCE(SUM(CASE WHEN ${facturables} THEN ${HORAS} ELSE 0 END), 0) AS horas_facturadas,
+              COALESCE(SUM(CASE WHEN ${noFacturables} THEN ${HORAS} ELSE 0 END), 0) AS horas_no_facturadas
        ${base}
        GROUP BY ar.id, ar.nombre
        ORDER BY horas DESC`,

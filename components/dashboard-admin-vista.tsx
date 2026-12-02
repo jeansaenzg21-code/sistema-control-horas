@@ -42,20 +42,20 @@ export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, r
   const [rango, setRango] = useState({ desde, hasta })
   const fecha = (valor: string) => valor.split('-').reverse().join('/')
   const divisionActiva = division === null ? undefined : divisiones.find((fila) => fila.id === division)
-  const horasDiarias = useQuery({
-    queryKey: ['horas-dia-division', empresaActiva?.id, usuario?.id, divisionActiva?.id, hasta],
+  const horasDivision = useQuery({
+    queryKey: ['horas-periodo-division', empresaActiva?.id, usuario?.id, divisionActiva?.id, desde, hasta],
     enabled: Boolean(divisionActiva && usuario && empresaActiva && hasta),
     queryFn: async ({ signal }) => {
-      const parametros = new URLSearchParams({ area_id: String(divisionActiva?.id), desde: hasta, hasta })
+      const parametros = new URLSearchParams({ area_id: String(divisionActiva?.id), desde, hasta })
       const respuesta = await fetch(`/api/actividades/resumen?${parametros}`, opcionesApi({ signal }))
-      if (!respuesta.ok) throw new Error('No se pudieron cargar las horas del día.')
+      if (!respuesta.ok) throw new Error('No se pudieron cargar las horas del período.')
       const datos = await respuesta.json() as { por_usuario: Array<{ usuario_id: number; horas: number }> }
       return new Map(datos.por_usuario.map((fila) => [fila.usuario_id, fila.horas]))
     },
   })
   const visibles = divisionActiva
     ? integrantes.filter((persona) => persona.area_id === divisionActiva.id)
-      .map((persona) => ({ ...persona, nombre: primerNombreYApellido(persona.nombre, persona.correo), horas: horasDiarias.data?.get(persona.id) ?? 0 }))
+      .map((persona) => ({ ...persona, nombre: primerNombreYApellido(persona.nombre, persona.correo), horas: horasDivision.data?.get(persona.id) ?? 0 }))
       .sort((a, b) => b.horas - a.horas || a.nombre.localeCompare(b.nombre, 'es'))
     : divisiones
   const columnas = Math.max(1, visibles.length)
@@ -132,9 +132,9 @@ export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, r
                 />
               </div>
               {divisionActiva && <p className="px-4 text-xs text-muted-foreground">Horas del {fecha(hasta)} · {visibles.length} integrantes</p>}
-              {divisionActiva && horasDiarias.isError ? (
-                <p className="ad-empty" role="alert">{horasDiarias.error.message} <button type="button" className="underline" onClick={() => void horasDiarias.refetch()}>Reintentar</button></p>
-              ) : divisionActiva && horasDiarias.isPending ? (
+              {divisionActiva && horasDivision.isError ? (
+                <p className="ad-empty" role="alert">{horasDivision.error.message} <button type="button" className="underline" onClick={() => void horasDivision.refetch()}>Reintentar</button></p>
+              ) : divisionActiva && horasDivision.isPending ? (
                 <p className="ad-empty" role="status">Cargando horas del día…</p>
               ) : <div className="ad-chart">
                 <div className="ad-axis" aria-hidden="true">{[4, 3, 2, 1, 0].map((i) => <span key={i}>{i * paso}h</span>)}</div>
@@ -170,7 +170,7 @@ export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, r
             </section>
             <section className="ad-card ad-panel ad-portfolio">
               <div className="ad-heading">
-                <h2><BriefcaseBusiness />Cartera por división</h2>
+                <h2><BriefcaseBusiness />Cartera por división <span className="text-xs font-normal text-muted-foreground">(acumulada)</span></h2>
                 <Link className="ad-outline" href="/clientes">Ver cartera <ArrowUpRight size={15} /></Link>
               </div>
               <div className="ad-table-scroll">

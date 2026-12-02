@@ -79,11 +79,12 @@ export function DashboardAdministrador() {
   const { usuarios, cargarUsuarios, usuario, empresaActiva } = useAuth()
   const carteraQuery = useCartera()
   const cartera = carteraQuery.data
-  const hoy = new Date()
-  const mes = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`
-  const ultimo = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate()
-  const [desde, setDesde] = useState(`${mes}-01`)
-  const [hasta, setHasta] = useState(`${mes}-${String(Math.min(hoy.getDate(), ultimo)).padStart(2, '0')}`)
+  const [hasta, setHasta] = useState(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date()))
+  const [desde, setDesde] = useState(() => {
+    const inicio = new Date(hasta + 'T00:00:00Z')
+    inicio.setUTCDate(inicio.getUTCDate() - 29)
+    return inicio.toISOString().slice(0, 10)
+  })
   const [mostrarAreasSinActividad, setMostrarAreasSinActividad] = useState(false)
   const [ordenFacturacion, setOrdenFacturacion] = useState<'horas' | 'porcentaje'>('horas')
   useEffect(() => {
@@ -93,7 +94,11 @@ export function DashboardAdministrador() {
     queryKey: ['dashboard-admin', empresaActiva?.id, usuario?.id, desde, hasta],
     enabled: Boolean(empresaActiva && usuario),
     queryFn: async () => {
-      const qs = desde && hasta ? `desde=${desde}&hasta=${hasta}` : ''
+      const qs = new URLSearchParams({ facturabilidad: 'registrada' })
+      if (desde && hasta) {
+        qs.set('desde', desde)
+        qs.set('hasta', hasta)
+      }
       const mesF = (hasta || new Date().toISOString().slice(0, 10)).slice(5, 7)
       const anioF = (hasta || new Date().toISOString().slice(0, 10)).slice(0, 4)
       // El endpoint de cumplimiento trabaja dentro de un solo mes. Si el rango
@@ -103,7 +108,7 @@ export function DashboardAdministrador() {
       const desdeCumplimiento = desde && desde.slice(0, 7) === mesCierre ? desde : `${mesCierre}-01`
       const [a, r, rp, cu, ap] = await Promise.all([
         fetch('/api/areas', opcionesApi()).then((x) => x.ok ? x.json() : null),
-        fetch(`/api/actividades/resumen${qs ? `?${qs}` : ''}`, opcionesApi()).then((x) => x.ok ? x.json() : null),
+        fetch(`/api/actividades/resumen?${qs}`, opcionesApi()).then((x) => x.ok ? x.json() : null),
         fetchPrevio(desde, hasta),
         fetch(`/api/cumplimiento?anio=${anioF}&mes=${mesF}&desde=${desdeCumplimiento}&hasta=${hasta}`, opcionesApi()).then((x) => x.ok ? x.json() : null),
         fetch('/api/aprobaciones', opcionesApi()).then((x) => x.ok ? x.json() : null),
@@ -219,16 +224,12 @@ export function DashboardAdministrador() {
     for (const [nombre, agg] of m) {
       if (!areas.some((a) => a.nombre.trim() === nombre)) porArea.push({ id: idsPorNombre.get(nombre) ?? null, nombre, ...agg, porcentaje: total === 0 ? 0 : Math.round((agg.horas / total) * 100) })
     }
-    const filtradas = mostrarAreasSinActividad
-      ? porArea
-      : porArea.filter((a) => {
-          if (a.horas > 0 || a.registros > 0) return true
-          if (a.id === null) return false
-          if ((pendientesPorArea.get(a.id) ?? 0) > 0) return true
-          return bolsaPorArea.has(a.id)
-        })
-    return filtradas.sort((a, b) => b.horas - a.horas)
-  }, [resumen, areas, mostrarAreasSinActividad, pendientesPorArea, bolsaPorArea])
+    return porArea.sort((a, b) => b.horas - a.horas || a.nombre.localeCompare(b.nombre, 'es'))
+  }, [resumen, areas])
+  const horasPorAreaRelevantes = mostrarAreasSinActividad ? horasPorArea : horasPorArea.filter((area) =>
+    area.horas > 0 || area.registros > 0 ||
+    (area.id !== null && ((pendientesPorArea.get(area.id) ?? 0) > 0 || bolsaPorArea.has(area.id)))
+  )
   // Totales empresariales: sobre TODAS las áreas del listado, no solo la página visible.
   const totalHorasAreas = horasActual
   const totalFacturables = Number(resumen?.totales.horas_facturadas ?? 0)
@@ -328,8 +329,6 @@ export function DashboardAdministrador() {
       else estados[0].valor += 1
     }
     if (presupuestos) estados.push({ nombre: 'Por revisar', valor: presupuestos, color: '#7c6db1' })
-    // Solo divisiones con actividad, pendientes o cartera: las áreas vacías no
-    // aportan nada al análisis y ensucian el gráfico.
     const divisiones = horasPorArea
     const usuariosConRegistro = listaUsuarios.filter((persona) => persona.activo &&
       ROLES_COLABORADOR.includes(persona.rol) && usuariosUnicos.has(persona.id)).length
@@ -436,7 +435,7 @@ export function DashboardAdministrador() {
               </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 px-3 py-2 text-[10px]">
               <span className="text-muted-foreground">{formatoHoras(totalFacturables)} fact. · {formatoHoras(totalNoFacturables)} no fact.</span>
-              {diferenciaClasificacion && <span className="text-amber-300" title="Pendientes, observados y en curso aún no clasificados en facturable/no facturable hasta aprobarse o resolverse">{formatoHoras(horasDiferencia)} por conciliar</span>}
+              {diferenciaClasificacion && <span className="text-amber-300" title="Horas de registros con facturación por definir">{formatoHoras(horasDiferencia)} por conciliar</span>}
             </div>
           </section>
         </div>
@@ -449,7 +448,7 @@ export function DashboardAdministrador() {
             </div>
             <div className="grid grid-cols-[minmax(0,1.4fr)_5.7rem_minmax(0,1fr)_3rem] gap-2 border-b border-border/40 bg-muted/15 px-3 py-2 text-[10px] text-muted-foreground"><span>Área</span><span className="text-right">Horas</span><span>Participación</span><span className="text-right">Pend.</span></div>
             <div className="min-h-0 flex-1 max-h-[220px] overflow-y-auto overscroll-contain [scrollbar-color:rgba(139,92,246,.35)_transparent] [scrollbar-width:thin]" role="region" aria-label="Actividad en todas las áreas">
-              {horasPorArea.map(a => {
+              {horasPorAreaRelevantes.map(a => {
                 const pendientes = a.id == null ? 0 : pendientesPorArea.get(a.id) ?? 0
                 return <div key={a.id ?? a.nombre} className="grid min-h-[35px] grid-cols-[minmax(0,1.4fr)_5.7rem_minmax(0,1fr)_3rem] items-center gap-2 border-b border-border/30 px-3 py-1.5 text-[11px] last:border-0 hover:bg-muted/20">
                   <span className="truncate font-medium" title={a.nombre}>{a.nombre}</span><span className="text-right tabular-nums">{formatoHoras(a.horas)}</span>
