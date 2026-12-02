@@ -96,7 +96,7 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
       <label className="grid min-w-0 content-start gap-2 text-sm"><span>{edicion === 'alta' ? 'Correo temporal' : 'Correo oficial'}</span><input type="email" name="correo" className={control} maxLength={100} required /></label>
       {edicion === 'alta' ? <>
         <label className="grid min-w-0 content-start gap-2 text-sm"><span>Contraseña</span><input type="password" autoComplete="new-password" name="password" className={control} required /></label>
-      </> : <label className="grid min-w-0 content-start gap-2 text-sm"><span>DNI (contraseña inicial)</span><input type="password" name="dni" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{8}" maxLength={8} className={control} required /></label>}
+      </> : <label className="grid min-w-0 content-start gap-2 text-sm"><span>DNI o carnet de extranjería (contraseña inicial)</span><input type="password" name="dni" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{8,9}" maxLength={9} className={control} required /></label>}
 </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <footer className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">

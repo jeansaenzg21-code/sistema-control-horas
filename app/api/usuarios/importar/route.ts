@@ -201,7 +201,7 @@ export async function POST(request: Request) {
         const nombre = String(f.nombre ?? '').trim()
         const dni = normalizarDni(f.dni)
         if (f.dni !== undefined && !dni) {
-          errores.push({ fila: numFila, error: 'El DNI debe contener hasta ocho dígitos.' })
+          errores.push({ fila: numFila, error: 'El documento debe ser un DNI de 8 dígitos o un carnet de extranjería de 9 dígitos.' })
           continue
         }
         const usuario = dni ?? String(f.usuario ?? '').trim()

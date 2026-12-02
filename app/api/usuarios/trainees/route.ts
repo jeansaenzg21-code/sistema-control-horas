@@ -58,8 +58,8 @@ export async function POST(request: Request) {
   if (accion === 'alta' && (!password || Buffer.byteLength(password) > 72)) {
     return error('Ingresa una contraseña de hasta 72 bytes.', 400)
   }
-  if (accion === 'convertir' && (!nombre || nombre.length > 120 || !/^\d{8}$/.test(dni))) {
-    return error('Ingresa el nombre completo y un DNI de ocho dígitos.', 400)
+  if (accion === 'convertir' && (!nombre || nombre.length > 120 || !/^\d{8,9}$/.test(dni))) {
+    return error('Ingresa el nombre completo y un DNI de 8 dígitos o carnet de extranjería de 9 dígitos.', 400)
   }
   const hash = accion === 'baja' ? null : await hashearPassword(accion === 'alta' ? password : dni)
   const db = await pool.getConnection()

@@ -60,7 +60,7 @@ const CABECERA_CSV = [
 const ALIAS_XLSX = {
   nombre: ['apellidos y nombres', 'apellidos y nombre', 'nombre completo', 'nombre'],
   correo: ['mail- paredescano', 'mail paredescano', 'correo', 'email'],
-  dni: ['dni', 'documento'],
+  dni: ['dni', 'documento', 'carnet de extranjeria', 'carnet extranjeria', 'carné de extranjería', 'ce'],
   area: ['area', 'área', 'división', 'division'],
   cargo: ['puesto actual', 'puesto', 'cargo'],
 }
@@ -172,7 +172,7 @@ function mapearBaseDatos(filas: unknown[][]): FilaParseada[] {
 
   if (indices.nombre < 0) throw new Error('No se encontró la columna de nombres en el archivo.')
   if (indices.area < 0) throw new Error('No se encontró la columna División en el archivo.')
-  if (indices.dni < 0) throw new Error('No se encontró la columna DNI en el archivo.')
+  if (indices.dni < 0) throw new Error('No se encontró la columna DNI o Carnet de extranjería en el archivo.')
 
   const dnisUsados = new Set<string>()
   const lineas: FilaParseada[] = []
@@ -188,7 +188,7 @@ function mapearBaseDatos(filas: unknown[][]): FilaParseada[] {
     const correoOriginal = indices.correo >= 0 ? textoCelda(fila[indices.correo]) : ''
     const correo = correoOriginal.includes('@') ? correoOriginal : ''
     const dni = normalizarDni(fila[indices.dni])
-    if (!dni) throw new Error(`La fila ${numeroFila} debe tener un DNI válido de hasta ocho dígitos.`)
+    if (!dni) throw new Error(`La fila ${numeroFila} debe tener un DNI de 8 dígitos o un carnet de extranjería de 9 dígitos.`)
     if (dnisUsados.has(dni)) throw new Error(`El DNI ${dni} está repetido en el archivo.`)
     dnisUsados.add(dni)
     const cargo = indices.cargo >= 0 ? textoCelda(fila[indices.cargo]) : ''
@@ -460,7 +460,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
           {tipoArchivo === 'xlsx' && filas && (
             <div className="flex items-center gap-2 rounded-lg border border-[#7c3aed]/25 bg-[#7c3aed]/[0.06] px-3 py-2 text-[10px] text-muted-foreground">
               <KeyRound size={13} className="shrink-0 text-[#c4b5fd]" />
-              <span>El DNI se conserva con ocho dígitos. Al reimportar se actualizan nombre, correo, DNI, división y cargo de las cuentas existentes; su contraseña actual se conserva.</span>
+              <span>El documento se conserva con ocho dígitos (DNI) o nueve (carnet de extranjería). Al reimportar se actualizan nombre, correo, documento, división y cargo de las cuentas existentes; su contraseña actual se conserva.</span>
             </div>
           )}
 
