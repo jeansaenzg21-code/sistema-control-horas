@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/auth-context'
 import { opcionesApi } from '@/lib/api-cliente'
 
 type Trainee = {
-  id: number; correo: string; inicio: string; vencimiento: string
+  id: number; nombre: string; usuario: string; correo: string; inicio: string; vencimiento: string
   activo: number; vencido: number; sugerir_conversion: number
 }
 type Edicion = 'alta' | Trainee | null
@@ -90,12 +90,13 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
       className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/60"
     >
     {edicion && <form key={edicion === 'alta' ? 'alta' : edicion.id} onSubmit={guardar} className="grid min-w-0 gap-4 p-4 sm:p-6">
-      <h3 id="trainee-dialogo-titulo" className="text-lg font-semibold">{edicion === 'alta' ? 'Crear cuenta temporal' : 'Convertir a practicante'}</h3>
+      <h3 id="trainee-dialogo-titulo" className="text-lg font-semibold">{edicion === 'alta' ? 'Crear cuenta de trainee' : 'Convertir a practicante'}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-      {edicion !== 'alta' && <label className="grid min-w-0 content-start gap-2 text-sm"><span>Nombre completo</span><input name="nombre" autoComplete="name" className={control} maxLength={120} required /></label>}
+      <label className="grid min-w-0 content-start gap-2 text-sm"><span>Nombre completo</span><input name="nombre" autoComplete="name" className={control} maxLength={150} required /></label>
       <label className="grid min-w-0 content-start gap-2 text-sm"><span>{edicion === 'alta' ? 'Correo temporal' : 'Correo oficial'}</span><input type="email" name="correo" className={control} maxLength={100} required /></label>
       {edicion === 'alta' ? <>
-        <label className="grid min-w-0 content-start gap-2 text-sm"><span>Contraseña</span><input type="password" autoComplete="new-password" name="password" className={control} required /></label>
+        <label className="grid min-w-0 content-start gap-2 text-sm"><span>Usuario</span><input name="usuario" autoComplete="username" className={control} maxLength={50} required /></label>
+        <label className="grid min-w-0 content-start gap-2 text-sm"><span>Contraseña (DNI o carnet de extranjería)</span><input type="password" autoComplete="new-password" name="password" inputMode="numeric" pattern="[0-9]{8,9}" maxLength={9} className={control} required /></label>
       </> : <label className="grid min-w-0 content-start gap-2 text-sm"><span>DNI o carnet de extranjería (contraseña inicial)</span><input type="password" name="dni" autoComplete="new-password" inputMode="numeric" pattern="[0-9]{8,9}" maxLength={9} className={control} required /></label>}
 </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -110,7 +111,9 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
     {filas === null ? !error && <p role="status" className="text-sm text-muted-foreground">Cargando trainees…</p>
       : filas.length === 0 ? !edicion && <p className="text-sm text-muted-foreground">Esta división aún no tiene trainees.</p>
         : <ul className="divide-y divide-border">{filas.map((fila) => <li key={fila.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="min-w-0"><strong className="break-all text-sm">{fila.correo}</strong>
+          <div className="min-w-0">
+            <strong className="break-all text-sm">{fila.nombre || fila.correo}</strong>
+            <p className="break-all text-xs text-muted-foreground">{fila.correo} · {fila.usuario}</p>
             <p className="text-xs text-muted-foreground">{!fila.activo ? 'De baja' : fila.vencido ? 'Acceso vencido' : 'Activo'} · Alta {fila.inicio} · Vencimiento {fila.vencimiento}</p>
           </div>
           {Boolean(fila.activo) && <div className="flex flex-wrap gap-2">

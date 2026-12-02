@@ -24,7 +24,7 @@ export async function GET(request: Request) {
   const areaId = Number(new URL(request.url).searchParams.get('area_id'))
   if (!Number.isInteger(areaId) || areaId <= 0) return error('División inválida.', 400)
   const [filas] = await pool.query<RowDataPacket[]>(
-    `SELECT u.id, u.correo, u.activo, DATE_FORMAT(u.trainee_inicio, '%Y-%m-%d') AS inicio,
+    `SELECT u.id, u.nombre, u.usuario, u.correo, u.activo, DATE_FORMAT(u.trainee_inicio, '%Y-%m-%d') AS inicio,
             DATE_FORMAT(u.trainee_vence, '%Y-%m-%d') AS vencimiento,
             u.trainee_vence < ${HOY} AS vencido,
             DATE_ADD(u.trainee_inicio, INTERVAL 3 MONTH) <= ${HOY} AS sugerir_conversion
@@ -52,11 +52,21 @@ export async function POST(request: Request) {
   const texto = (valor: unknown) => typeof valor === 'string' ? valor.trim() : ''
   const correo = texto(cuerpo.correo).toLowerCase()
   const nombre = texto(cuerpo.nombre)
+  const usuario = texto(cuerpo.usuario)
   const dni = texto(cuerpo.dni)
   const password = typeof cuerpo.password === 'string' ? cuerpo.password : ''
   if (accion !== 'baja' && !correoValido(correo)) return error('Ingresa un correo válido.', 400)
-  if (accion === 'alta' && (!password || Buffer.byteLength(password) > 72)) {
-    return error('Ingresa una contraseña de hasta 72 bytes.', 400)
+  if (accion === 'alta' && (!nombre || nombre.length > 150)) {
+    return error('Ingresa el nombre completo del trainee.', 400)
+  }
+  if (accion === 'alta' && (!usuario || usuario.length > 50)) {
+    return error('Ingresa un usuario de hasta 50 caracteres.', 400)
+  }
+  if (accion === 'alta' && !/^\d{8,9}$/.test(password)) {
+    return error('La contraseña debe ser el DNI de 8 dígitos o el carnet de extranjería de 9 dígitos.', 400)
+  }
+  if (accion === 'alta' && Buffer.byteLength(password) > 72) {
+    return error('La contraseña no puede superar los 72 bytes.', 400)
   }
   if (accion === 'convertir' && (!nombre || nombre.length > 120 || !/^\d{8,9}$/.test(dni))) {
     return error('Ingresa el nombre completo y un DNI de 8 dígitos o carnet de extranjería de 9 dígitos.', 400)
@@ -92,15 +102,15 @@ export async function POST(request: Request) {
     if (accion !== 'baja') {
       const [duplicados] = await db.query<RowDataPacket[]>(
         'SELECT id FROM usuarios WHERE (usuario = ? OR correo = ?) AND id <> ? LIMIT 1',
-        [correo, correo, accion === 'alta' ? 0 : usuarioId],
+        [accion === 'alta' ? usuario : correo, correo, accion === 'alta' ? 0 : usuarioId],
       )
-      if (duplicados.length) return error('Ese correo ya está asociado a una cuenta.', 409)
+      if (duplicados.length) return error('Ese usuario o correo ya está asociado a una cuenta.', 409)
     }
     if (accion === 'alta') {
       const [creado] = await db.query<ResultSetHeader>(
         `INSERT INTO usuarios (nombre, correo, usuario, password_hash, rol, area_id, cargo, activo, trainee_inicio, trainee_vence)
-         VALUES ('', ?, ?, ?, 'PERSONAL', ?, 'TRAINEE', TRUE, ?, ?)`,
-        [correo, correo, hash, areaId, area.hoy, area.vencimiento],
+         VALUES (?, ?, ?, ?, 'PERSONAL', ?, 'TRAINEE', TRUE, ?, ?)`,
+        [nombre, correo, usuario, hash, areaId, area.hoy, area.vencimiento],
       )
       cuentaId = creado.insertId
     } else if (accion === 'convertir') {
@@ -114,7 +124,7 @@ export async function POST(request: Request) {
       await db.query('UPDATE usuarios SET activo = FALSE WHERE id = ?', [usuarioId])
     }
     if (accion !== 'alta') await db.query('DELETE FROM sesiones WHERE usuario_id = ?', [usuarioId])
-    const despues = accion === 'baja' ? { activo: false } : accion === 'alta' ? { correo, vencimiento: area.vencimiento } : { correo, cargo: 'PRACTICANTE' }
+    const despues = accion === 'baja' ? { activo: false } : accion === 'alta' ? { nombre, correo, usuario, vencimiento: area.vencimiento } : { correo, cargo: 'PRACTICANTE' }
     await db.query(
       'INSERT INTO auditoria (empresa_id, usuario_id, accion, entidad, entidad_id, antes, despues) VALUES (?, ?, ?, ?, ?, ?, ?)',
       [acceso.empresaId, acceso.usuario.id, 'TRAINEE_' + accion.toUpperCase(), 'usuario', cuentaId, antes ? JSON.stringify(antes) : null, JSON.stringify(despues)],
@@ -123,7 +133,7 @@ export async function POST(request: Request) {
     confirmada = true
     return NextResponse.json({ ok: true, id: cuentaId })
   } catch (fallo) {
-    if ((fallo as { code?: string }).code === 'ER_DUP_ENTRY') return error('Ese correo ya está asociado a una cuenta.', 409)
+    if ((fallo as { code?: string }).code === 'ER_DUP_ENTRY') return error('Ese usuario o correo ya está asociado a una cuenta.', 409)
     console.error('Error al gestionar trainee:', fallo)
     return error('No se pudo guardar el cambio.', 500)
   } finally {
