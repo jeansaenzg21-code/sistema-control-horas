@@ -131,14 +131,16 @@ export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, r
                   onChange={(id) => setDivision(id ? Number(id) : null)}
                 />
               </div>
-              {divisionActiva && <p className="px-4 text-xs text-muted-foreground">Horas del {fecha(hasta)} · {visibles.length} integrantes</p>}
+              <p className="px-4 text-xs text-muted-foreground">
+                {divisionActiva ? `Del ${fecha(desde)} al ${fecha(hasta)} · ${visibles.length} integrantes` : `${divisiones.length} divisiones · incluye las que tienen 0 horas`}
+              </p>
               {divisionActiva && horasDivision.isError ? (
                 <p className="ad-empty" role="alert">{horasDivision.error.message} <button type="button" className="underline" onClick={() => void horasDivision.refetch()}>Reintentar</button></p>
               ) : divisionActiva && horasDivision.isPending ? (
-                <p className="ad-empty" role="status">Cargando horas del día…</p>
+                <p className="ad-empty" role="status">Cargando horas del período…</p>
               ) : <div className="ad-chart">
                 <div className="ad-axis" aria-hidden="true">{[4, 3, 2, 1, 0].map((i) => <span key={i}>{i * paso}h</span>)}</div>
-                <div className="ad-chart-scroll">
+                <div className="ad-chart-scroll" role="region" aria-label="Gráfico de horas registradas" tabIndex={0}>
                   <div className="ad-bars" style={{ minWidth: columnas * anchoColumna, gridTemplateColumns: 'repeat(' + columnas + ', minmax(0, 1fr))' }}>
                     {visibles.map((fila) => (
                       <div className="ad-bar-group" key={fila.id ?? fila.nombre}>

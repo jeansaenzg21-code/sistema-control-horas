@@ -207,24 +207,33 @@ export function DashboardAdministrador() {
   }, [resumen])
   const horasPorArea = useMemo(() => {
     const m = new Map<string, { horas: number; registros: number; personas: number }>()
-    const idsPorNombre = new Map((resumen?.por_area ?? []).map((a) => [a.area_nombre?.trim() || 'Sin área', a.area_id ?? null]))
-    for (const u of resumen?.por_usuario ?? []) {
-      const clave = u.area_nombre?.trim() || 'Sin área'
-      const actual = m.get(clave) ?? { horas: 0, registros: 0, personas: 0 }
-      actual.horas += Number(u.horas) || 0
-      actual.registros += Number(u.registros) || 0
+    for (const usuario of resumen?.por_usuario ?? []) {
+      const nombre = usuario.area_nombre?.trim() || 'Sin área'
+      const actual = m.get(nombre) ?? { horas: 0, registros: 0, personas: 0 }
+      actual.horas += Number(usuario.horas) || 0
+      actual.registros += Number(usuario.registros) || 0
       actual.personas += 1
-      m.set(clave, actual)
+      m.set(nombre, actual)
     }
-    const total = [...m.values()].reduce((t, d) => t + d.horas, 0)
-    const porArea: Array<{ id: number | null; nombre: string; horas: number; registros: number; personas: number; porcentaje: number }> = areas.map((a) => {
-      const agg = m.get(a.nombre.trim()) ?? { horas: 0, registros: 0, personas: 0 }
-      return { id: a.id, nombre: a.nombre, ...agg, porcentaje: total === 0 ? 0 : Math.round((agg.horas / total) * 100) }
+    const catalogo = new Map(areas.map((area) => [area.id, area]))
+    const agregados = new Map<number, FilaFacturableArea>()
+    for (const fila of resumen?.por_area ?? []) {
+      if (fila.area_id == null) continue
+      agregados.set(fila.area_id, fila)
+      if (!catalogo.has(fila.area_id)) catalogo.set(fila.area_id, { id: fila.area_id, nombre: fila.area_nombre })
+    }
+    const porArea = [...catalogo.values()].map(({ id, nombre }) => {
+      const agregado = agregados.get(id)
+      const personas = m.get(nombre.trim())?.personas ?? 0
+      const horas = Number(agregado?.horas ?? (resumen?.por_area ? 0 : m.get(nombre.trim())?.horas)) || 0
+      const registros = Number(agregado?.registros ?? (resumen?.por_area ? 0 : m.get(nombre.trim())?.registros)) || 0
+      return { id, nombre, horas, registros, personas }
     })
-    for (const [nombre, agg] of m) {
-      if (!areas.some((a) => a.nombre.trim() === nombre)) porArea.push({ id: idsPorNombre.get(nombre) ?? null, nombre, ...agg, porcentaje: total === 0 ? 0 : Math.round((agg.horas / total) * 100) })
-    }
-    return porArea.sort((a, b) => b.horas - a.horas || a.nombre.localeCompare(b.nombre, 'es'))
+    const total = porArea.reduce((suma, area) => suma + area.horas, 0)
+    return porArea.map((area) => ({
+      ...area,
+      porcentaje: total > 0 ? Math.round(area.horas / total * 100) : 0,
+    })).sort((a, b) => b.horas - a.horas || a.nombre.localeCompare(b.nombre, 'es'))
   }, [resumen, areas])
   const horasPorAreaRelevantes = mostrarAreasSinActividad ? horasPorArea : horasPorArea.filter((area) =>
     area.horas > 0 || area.registros > 0 ||
