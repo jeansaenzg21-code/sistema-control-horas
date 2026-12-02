@@ -33,6 +33,16 @@ function normalizarArea(valor: string): string {
   return normalizada === 'IMPUESTOSYLEGAL' ? 'LEGAL' : normalizada
 }
 
+function normalizarNombrePersona(valor: string): string {
+  return valor
+    .replace(/\uFFFD/g, 'I')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('es-PE')
+}
+
 function cargoDeFila(fila: FilaImportacion): string {
   return String(fila.cargo ?? fila.especialidad ?? '').trim()
 }
@@ -137,6 +147,43 @@ export async function POST(request: Request) {
     }
 
     const columnaTrainee = (await tieneColumnasTrainee()) ? 'u.trainee_inicio' : 'NULL'
+
+    type UsuarioImportado = {
+      id: number
+      rol: string
+      usuario: string
+      nombre: string
+      correo: string | null
+      area_id: number | null
+      trainee_inicio: unknown
+    }
+    const [usuariosEmpresaRows] = await pool.query(
+      `SELECT u.id, u.rol, u.usuario, u.nombre, u.correo, u.area_id, ${columnaTrainee} AS trainee_inicio
+         FROM usuarios u
+         INNER JOIN areas a ON a.id = u.area_id
+        WHERE a.empresa_id = ?`,
+      [context.activa.id]
+    )
+    const usuariosEmpresa = usuariosEmpresaRows as UsuarioImportado[]
+    const indicePorUsuario = new Map<string, UsuarioImportado[]>()
+    const indicePorCorreo = new Map<string, UsuarioImportado[]>()
+    const indicePorNombre = new Map<string, UsuarioImportado[]>()
+    const agregarAlIndice = (indice: Map<string, UsuarioImportado[]>, clave: string, usuario: UsuarioImportado) => {
+      if (!clave) return
+      const lista = indice.get(clave) ?? []
+      if (!lista.some((item) => item.id === usuario.id)) lista.push(usuario)
+      indice.set(clave, lista)
+    }
+    const indexarUsuario = (usuario: UsuarioImportado) => {
+      const claveUsuario = usuario.usuario.trim().toLowerCase()
+      agregarAlIndice(indicePorUsuario, claveUsuario, usuario)
+      const sinCeros = claveUsuario.replace(/^0+(?=\d)/, '')
+      if (sinCeros !== claveUsuario) agregarAlIndice(indicePorUsuario, sinCeros, usuario)
+      agregarAlIndice(indicePorCorreo, (usuario.correo ?? '').trim().toLowerCase(), usuario)
+      agregarAlIndice(indicePorNombre, normalizarNombrePersona(usuario.nombre), usuario)
+    }
+    for (const usuario of usuariosEmpresa) indexarUsuario(usuario)
+
     const diaValido = new Set(NOMBRES_DIAS.map((dia) => dia.dia_semana))
     const usuariosVistos = new Set<string>()
     const creados: number[] = []
@@ -178,42 +225,25 @@ export async function POST(request: Request) {
         if (rol === 'JEFE_AREA' && (!jefeColumn || !rolJefe)) { errores.push({ fila: numFila, error: 'No se puede importar un jefe de área: la base de datos no está actualizada.' }); continue }
 
         const sinCeros = dni?.replace(/^0+(?=\d)/, '') ?? usuario
-        const [existentes] = await pool.query(
-          dni
-            ? `SELECT u.id, u.rol, u.usuario, u.nombre, u.correo, ${columnaTrainee} AS trainee_inicio, a.empresa_id
-               FROM usuarios u LEFT JOIN areas a ON a.id = u.area_id
-               WHERE u.usuario IN (?, ?) OR (? <> '' AND u.correo = ?)`
-            : `SELECT id, rol, usuario, nombre, correo, ${columnaTrainee} AS trainee_inicio, NULL AS empresa_id
-               FROM usuarios u WHERE usuario = ? OR (? <> '' AND correo = ?) LIMIT 1`,
-          dni ? [usuario, sinCeros, correo, correo] : [usuario, correo, correo]
-        )
-        const coincidencias = existentes as Array<{
-          id: number; rol: string; usuario: string; nombre: string; correo: string | null; trainee_inicio: unknown; empresa_id: number | null
-        }>
-        if (dni && coincidencias.length > 1) {
-          errores.push({ fila: numFila, error: 'El DNI o el correo coincide con más de una cuenta. Revisa la fila.' })
+        const candidatos = new Map<number, UsuarioImportado>()
+        const agregarCandidatos = (lista: UsuarioImportado[] | undefined) => {
+          for (const candidato of lista ?? []) candidatos.set(candidato.id, candidato)
+        }
+        agregarCandidatos(indicePorUsuario.get(usuario.toLowerCase()))
+        if (sinCeros.toLowerCase() !== usuario.toLowerCase()) agregarCandidatos(indicePorUsuario.get(sinCeros.toLowerCase()))
+        if (correo) agregarCandidatos(indicePorCorreo.get(correo.toLowerCase()))
+        let coincidencias = [...candidatos.values()]
+        if (coincidencias.length === 0) {
+          coincidencias = indicePorNombre.get(normalizarNombrePersona(nombre)) ?? []
+        }
+        if (coincidencias.length > 1) {
+          errores.push({ fila: numFila, error: 'El DNI, el correo o el nombre coincide con más de una cuenta. Revisa la fila.' })
           continue
         }
         const existente = coincidencias[0]
         if (existente?.trainee_inicio != null) {
           errores.push({ fila: numFila, error: 'Convierte esta cuenta desde Trainees de la división.' })
           continue
-        }
-        const corregirDni = Boolean(dni && existente && existente.usuario === sinCeros && sinCeros !== usuario)
-        if (dni && existente && existente.empresa_id !== context.activa.id) {
-          errores.push({ fila: numFila, error: 'La cuenta coincidente no pertenece a la empresa activa.' })
-          continue
-        }
-        if (corregirDni && existente) {
-          const correoExistente = existente.correo?.trim().toLowerCase()
-          const mismoNombre = (valor: string) => valor.trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-PE')
-          const coincide = correo && correoExistente
-            ? correo.toLowerCase() === correoExistente
-            : mismoNombre(nombre) === mismoNombre(existente.nombre)
-          if (!coincide) {
-            errores.push({ fila: numFila, error: 'No se pudo confirmar que el DNI sin ceros corresponda a esta persona.' })
-            continue
-          }
         }
         if (existente) {
           const rolActual = String(existente.rol)
@@ -223,24 +253,35 @@ export async function POST(request: Request) {
           try {
             const puedeActualizarRol = rolActual !== 'ADMINISTRACION'
             const nuevoRol = puedeActualizarRol && rol === 'JEFE_AREA' ? 'JEFE_AREA' : puedeActualizarRol && rol === 'SUPERVISOR' && rolActual === 'PERSONAL' ? 'SUPERVISOR' : rolActual
-            const columnasActualizacion = [cargoColumn ? 'cargo' : 'especialidad', 'area_id']
-            const valoresActualizacion: Array<string | number | null> = [cargo || null, areaIdFila]
-            if (corregirDni) { columnasActualizacion.push('usuario'); valoresActualizacion.push(usuario) }
+            const columnasActualizacion: string[] = []
+            const valoresActualizacion: Array<string | number | null> = []
+            if (nombre && nombre !== existente.nombre) { columnasActualizacion.push('nombre'); valoresActualizacion.push(nombre) }
+            if (correo && correo.toLowerCase() !== (existente.correo ?? '').trim().toLowerCase()) { columnasActualizacion.push('correo'); valoresActualizacion.push(correo) }
+            if (dni && existente.usuario !== usuario) { columnasActualizacion.push('usuario'); valoresActualizacion.push(usuario) }
+            if (areaIdFila !== existente.area_id) { columnasActualizacion.push('area_id'); valoresActualizacion.push(areaIdFila) }
+            if (cargo) { columnasActualizacion.push(cargoColumn ? 'cargo' : 'especialidad'); valoresActualizacion.push(cargo) }
             if (nuevoRol !== rolActual) { columnasActualizacion.push('rol'); valoresActualizacion.push(nuevoRol) }
-            const conn = await pool.getConnection()
-            try {
-              await conn.beginTransaction()
-              await conn.query(`UPDATE usuarios SET ${columnasActualizacion.map((columna) => `${columna} = ?`).join(', ')} WHERE id = ?`, [...valoresActualizacion, existente.id])
-              if (nuevoRol === 'JEFE_AREA' && jefeColumn) await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?', [existente.id, areaIdFila, context.activa.id])
-              await conn.commit()
-            } catch (error) {
-              await conn.rollback()
-              throw error
-            } finally { conn.release() }
+            if (columnasActualizacion.length > 0) {
+              const conn = await pool.getConnection()
+              try {
+                await conn.beginTransaction()
+                await conn.query(`UPDATE usuarios SET ${columnasActualizacion.map((columna) => `${columna} = ?`).join(', ')} WHERE id = ?`, [...valoresActualizacion, existente.id])
+                if (nuevoRol === 'JEFE_AREA' && jefeColumn) await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?', [existente.id, areaIdFila, context.activa.id])
+                await conn.commit()
+              } catch (error) {
+                await conn.rollback()
+                throw error
+              } finally { conn.release() }
+            }
+            existente.nombre = nombre || existente.nombre
+            existente.correo = correo || existente.correo
+            existente.usuario = dni ? usuario : existente.usuario
+            existente.area_id = areaIdFila
+            indexarUsuario(existente)
             actualizados++
             if (nuevoRol === 'JEFE_AREA') { jefesAsignados++; jefesPorArea.set(areaIdFila, true) } else if (nuevoRol === 'SUPERVISOR') supervisoresAsignados++
           } catch {
-            errores.push({ fila: numFila, error: 'El usuario existe, pero no se pudo actualizar su cuenta.' })
+            errores.push({ fila: numFila, error: 'El usuario existe, pero no se pudo actualizar su cuenta. Revisa que el DNI y el correo no estén usados por otra cuenta.' })
           }
           continue
         }

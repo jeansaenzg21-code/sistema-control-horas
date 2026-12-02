@@ -460,7 +460,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
           {tipoArchivo === 'xlsx' && filas && (
             <div className="flex items-center gap-2 rounded-lg border border-[#7c3aed]/25 bg-[#7c3aed]/[0.06] px-3 py-2 text-[10px] text-muted-foreground">
               <KeyRound size={13} className="shrink-0 text-[#c4b5fd]" />
-              <span>El DNI se conserva con ocho dígitos. Al reimportar, se corrige el usuario si coincide con la cuenta original y se conserva su contraseña actual.</span>
+              <span>El DNI se conserva con ocho dígitos. Al reimportar se actualizan nombre, correo, DNI, división y cargo de las cuentas existentes; su contraseña actual se conserva.</span>
             </div>
           )}
 
