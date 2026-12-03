@@ -4,6 +4,7 @@ export interface UsuarioConPermisos {
   area_id: number | null
   correo?: string | null
   usuario?: string | null
+  es_trainee?: boolean
 }
 
 export function esAdministrador(usuario: UsuarioConPermisos | null | undefined): boolean {
@@ -106,7 +107,7 @@ export function areaForzada(usuario: UsuarioConPermisos | null | undefined, area
  * que TI sea un rol real, esta comprobación se sustituye por `esTI(usuario)`.
  */
 export function puedeVerInventarioLaptops(usuario: UsuarioConPermisos | null | undefined): boolean {
-  if (!usuario) return false
+  if (!usuario || usuario.es_trainee) return false
   const correo = String(usuario.correo || '').trim().toLowerCase()
   const nombreUsuario = String(usuario.usuario || '').trim().toLowerCase()
   return correo === 'sistemas@paredescano.com' || nombreUsuario === '47116038'

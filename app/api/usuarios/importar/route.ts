@@ -58,16 +58,8 @@ function nombreAreaVisible(valor: string): string {
     .join(' ')
 }
 
-function correoUnico(correoBase: string, usuario: string, usados: Set<string>): string {
-  const base = correoBase.trim()
-  const candidatoInicial = base || `${usuario}@sin-correo.local`
-  if (!usados.has(candidatoInicial.toLowerCase())) return candidatoInicial
-  const [local, dominio] = candidatoInicial.split('@')
-  const alias = `${local}+${usuario}@${dominio || 'sin-correo.local'}`
-  if (!usados.has(alias.toLowerCase())) return alias
-  let sufijo = 2
-  while (usados.has(`${local}+${usuario}-${sufijo}@${dominio || 'sin-correo.local'}`.toLowerCase())) sufijo++
-  return `${local}+${usuario}-${sufijo}@${dominio || 'sin-correo.local'}`
+function correoParaGuardar(correo: string, usuario: string): string {
+  return correo.trim() || `${usuario}@sin-correo.local`
 }
 
 function cargoDeFila(fila: FilaImportacion): string {
@@ -199,6 +191,21 @@ export async function POST(request: Request) {
     }
 
     const traineeHabilitado = await tieneColumnasTrainee()
+    if (!traineeHabilitado && filas.some((fila) => esTraineePorCargo(cargoDeFila(fila)))) {
+      return NextResponse.json({ error: 'La base de datos aún no admite cuentas trainee. Aplica la migración pendiente antes de importar.' }, { status: 503 })
+    }
+    if (filas.some((fila) => esTraineePorCargo(cargoDeFila(fila)))) {
+      const [indices] = await pool.query(
+        `SELECT INDEX_NAME, COLUMN_NAME FROM information_schema.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'usuarios' AND NON_UNIQUE = 0`
+      )
+      const correoUnicoDirecto = (indices as Array<{ INDEX_NAME: string; COLUMN_NAME: string }>).some(
+        (indice) => indice.COLUMN_NAME === 'correo'
+      )
+      if (correoUnicoDirecto) {
+        return NextResponse.json({ error: 'La base de datos todavía exige correos únicos para todos. Aplica la migración de correos compartidos antes de importar trainees.' }, { status: 503 })
+      }
+    }
     const columnaTrainee = traineeHabilitado ? 'u.trainee_inicio' : 'NULL'
 
     type UsuarioImportado = {
@@ -218,10 +225,6 @@ export async function POST(request: Request) {
       [context.activa.id]
     )
     const usuariosEmpresa = usuariosEmpresaRows as UsuarioImportado[]
-    // El correo es único en toda la tabla, no solo en la empresa activa. Se
-    // reservan todos para no chocar con administradores (que no tienen área).
-    const [correosExistentesRows] = await pool.query('SELECT correo FROM usuarios WHERE correo <> ""')
-    const correosExistentes = correosExistentesRows as Array<{ correo: string }>
     const indicePorUsuario = new Map<string, UsuarioImportado[]>()
     const indicePorCorreo = new Map<string, UsuarioImportado[]>()
     const indicePorNombre = new Map<string, UsuarioImportado[]>()
@@ -243,15 +246,12 @@ export async function POST(request: Request) {
 
     const diaValido = new Set(NOMBRES_DIAS.map((dia) => dia.dia_semana))
     const usuariosVistos = new Set<string>()
-    const correosReservados = new Set(
-      correosExistentes.map((usuario) => usuario.correo.trim().toLowerCase()).filter(Boolean)
-    )
     const creados: number[] = []
     const errores: Array<{ fila: number; error: string }> = []
+    const revision: Array<{ fila: number; nombre: string; motivo: string }> = []
     let omitidos = 0
     let actualizados = 0
     let jefesAsignados = 0
-    let supervisoresAsignados = 0
     let sociosAsignados = 0
 
     for (let i = 0; i < filas.length; i++) {
@@ -297,14 +297,8 @@ export async function POST(request: Request) {
         if (coincidencias.length === 0) {
           coincidencias = indicePorNombre.get(normalizarNombrePersona(nombre)) ?? []
         }
-        if (coincidencias.length === 0 && correo) {
-          // El correo es el último recurso: si pertenece a una cuenta de
-          // administración no se reutiliza, porque esa cuenta no representa a
-          // la persona que viene en el Excel.
-          coincidencias = (indicePorCorreo.get(correo.toLowerCase()) ?? []).filter(
-            (usuarioExistente) => !['ADMINISTRACION', 'ADMIN'].includes(String(usuarioExistente.rol))
-          )
-        }
+        // Un correo compartido nunca identifica a una persona. Solo el DNI o
+        // un nombre inequívoco pueden vincular una fila con una cuenta previa.
         if (coincidencias.length > 1) {
           errores.push({ fila: numFila, error: 'El DNI, el correo o el nombre coincide con más de una cuenta. Revisa la fila.' })
           continue
@@ -318,72 +312,23 @@ export async function POST(request: Request) {
           const rolActual = String(existente.rol)
           // Un administrador no pertenece a ninguna división: la importación de
           // RRHH no debe devolverlo a un área ni cambiar su rol.
-          if (rolActual === 'ADMINISTRACION' || rolActual === 'ADMIN') { omitidos++; continue }
-          try {
-            const correoActual = (existente.correo ?? '').trim()
-            const correoDeseado = correo && correo.toLowerCase() !== correoActual.toLowerCase()
-              ? correoUnico(correo, usuario, correosReservados)
-              : ''
-            const nuevoRol = rol === 'SOCIO'
-              ? 'SOCIO'
-              : rol === 'JEFE_AREA'
-                ? 'JEFE_AREA'
-                : rol === 'SUPERVISOR' && rolActual === 'PERSONAL'
-                  ? 'SUPERVISOR'
-                  : rolActual
-            const columnasActualizacion: string[] = []
-            const valoresActualizacion: Array<string | number | null> = []
-            if (nombre && nombre !== existente.nombre) { columnasActualizacion.push('nombre'); valoresActualizacion.push(nombre) }
-            if (correoDeseado) { columnasActualizacion.push('correo'); valoresActualizacion.push(correoDeseado) }
-            if (dni && existente.usuario !== usuario) { columnasActualizacion.push('usuario'); valoresActualizacion.push(usuario) }
-            if (areaIdFila !== existente.area_id) { columnasActualizacion.push('area_id'); valoresActualizacion.push(areaIdFila) }
-            if (cargo) { columnasActualizacion.push(cargoColumn ? 'cargo' : 'especialidad'); valoresActualizacion.push(cargo) }
-            if (nuevoRol !== rolActual) { columnasActualizacion.push('rol'); valoresActualizacion.push(nuevoRol) }
-            if (columnasActualizacion.length > 0 || (esTrainee && traineeHabilitado)) {
-              const conn = await pool.getConnection()
-              try {
-                await conn.beginTransaction()
-                if (columnasActualizacion.length > 0) {
-                  await conn.query(`UPDATE usuarios SET ${columnasActualizacion.map((columna) => `${columna} = ?`).join(', ')} WHERE id = ?`, [...valoresActualizacion, existente.id])
-                }
-                if (esTrainee && traineeHabilitado) {
-                  await conn.query(
-                    `UPDATE usuarios SET cargo = 'TRAINEE',
-                       trainee_inicio = COALESCE(trainee_inicio, DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)),
-                       trainee_vence = COALESCE(trainee_vence, DATE_ADD(COALESCE(trainee_inicio, DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)), INTERVAL 3 MONTH))
-                     WHERE id = ?`,
-                    [existente.id]
-                  )
-                }
-                if (jefeColumn && rolActual === 'JEFE_AREA' && (nuevoRol !== 'JEFE_AREA' || areaIdFila !== existente.area_id)) {
-                  await conn.query(
-                    'UPDATE areas SET jefe_id = NULL WHERE id = ? AND empresa_id = ? AND jefe_id = ?',
-                    [existente.area_id, context.activa.id, existente.id]
-                  )
-                }
-                if (nuevoRol === 'JEFE_AREA' && jefeColumn) await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?', [existente.id, areaIdFila, context.activa.id])
-                await conn.commit()
-              } catch (error) {
-                await conn.rollback()
-                throw error
-              } finally { conn.release() }
-            }
-            if (correoDeseado) {
-              correosReservados.add(correoDeseado.toLowerCase())
-              existente.correo = correoDeseado
-            }
-            existente.nombre = nombre || existente.nombre
-            existente.usuario = dni ? usuario : existente.usuario
-            existente.area_id = areaIdFila
-            existente.rol = nuevoRol
-            indexarUsuario(existente)
-            actualizados++
-            if (nuevoRol === 'JEFE_AREA') { jefesAsignados++; jefesPorArea.set(areaIdFila, true) } else if (nuevoRol === 'SUPERVISOR') supervisoresAsignados++
-            else if (nuevoRol === 'SOCIO') sociosAsignados++
-          } catch {
-            errores.push({ fila: numFila, error: 'El usuario existe, pero no se pudo actualizar su cuenta. Revisa que el DNI y el correo no estén usados por otra cuenta.' })
+          if (rolActual === 'ADMINISTRACION' || rolActual === 'ADMIN') {
+            revision.push({ fila: numFila, nombre, motivo: 'Coincide con una cuenta administradora. Se conservó su perfil y su división anterior.' })
+            continue
           }
+          const cambios = [
+            existente.nombre !== nombre && 'nombre',
+            correo && correo.toLowerCase() !== (existente.correo ?? '').trim().toLowerCase() && 'correo',
+            existente.area_id !== areaIdFila && 'división',
+            rolActual !== rol && 'rol o jefatura',
+          ].filter(Boolean)
+          if (cambios.length) {
+            revision.push({ fila: numFila, nombre, motivo: `Ya existe una cuenta con ese DNI o nombre. Revisar cambios de ${cambios.join(', ')}. Se conservó el registro anterior.` })
+            continue
+          }
+          omitidos++
           continue
+
         }
 
         const horario: Array<{ dia_semana: number; hora_inicio: string; hora_fin: string }> = []
@@ -403,7 +348,12 @@ export async function POST(request: Request) {
         }
         if (!horarioOk) continue
 
-        const correoFinal = correoUnico(correo, usuario, correosReservados)
+        if ((tipo === 'JEFE' || tipo === 'GERENTE') && areaYaTieneJefe) {
+          revision.push({ fila: numFila, nombre, motivo: 'La división ya tiene un responsable asignado. Se conservó la jefatura existente. Revisa la asignación antes de crear esta cuenta.' })
+          continue
+        }
+
+        const correoFinal = correoParaGuardar(correo, usuario)
         const hash = await hashearPassword(contrasena)
         const conn = await pool.getConnection()
         try {
@@ -411,32 +361,27 @@ export async function POST(request: Request) {
           const columnas = ['nombre', 'correo', 'usuario', 'password_hash', 'rol', 'area_id', cargoColumn ? 'cargo' : 'especialidad']
           const valores: Array<string | number | null> = [nombre, correoFinal, usuario, hash, rol, areaIdFila, cargo || null]
           if (especialidadColumn && cargoColumn) { columnas.push('especialidad'); valores.push(null) }
-          const placeholders = columnas.map(() => '?').join(', ')
+          if (esTrainee) {
+            columnas.push('trainee_inicio', 'trainee_vence')
+          }
+          const placeholders = [...valores.map(() => '?'), ...(esTrainee
+            ? ['DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR)', 'DATE_ADD(DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR), INTERVAL 3 MONTH)']
+            : [])].join(', ')
           const [result] = await conn.query(
             `INSERT INTO usuarios (${columnas.join(', ')}) VALUES (${placeholders})`,
             valores
           )
           const id = Number((result as { insertId: number }).insertId)
-          if (esTrainee && traineeHabilitado) {
-            await conn.query(
-              `UPDATE usuarios SET cargo = 'TRAINEE',
-                 trainee_inicio = DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR),
-                 trainee_vence = DATE_ADD(DATE(UTC_TIMESTAMP() - INTERVAL 5 HOUR), INTERVAL 3 MONTH)
-               WHERE id = ?`,
-              [id]
-            )
-          }
           if (rol === 'JEFE_AREA' && jefeColumn) await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?', [id, areaIdFila, context.activa.id])
           for (const h of horario) await conn.query('INSERT INTO horarios (usuario_id, dia_semana, hora_inicio, hora_fin) VALUES (?, ?, ?, ?)', [id, h.dia_semana, h.hora_inicio, h.hora_fin])
           await conn.commit()
           creados.push(id)
-          correosReservados.add(correoFinal.toLowerCase())
-          if (rol === 'JEFE_AREA') { jefesAsignados++; jefesPorArea.set(areaIdFila, true) } else if (rol === 'SUPERVISOR') supervisoresAsignados++
+          if (rol === 'JEFE_AREA') { jefesAsignados++; jefesPorArea.set(areaIdFila, true) }
           else if (rol === 'SOCIO') sociosAsignados++
         } catch (error) {
           await conn.rollback()
           const code = (error as { code?: string }).code
-          if (code === 'ER_DUP_ENTRY') omitidos++
+          if (code === 'ER_DUP_ENTRY') errores.push({ fila: numFila, error: 'El correo ya está asociado a una cuenta que no es trainee.' })
           else errores.push({ fila: numFila, error: 'No se pudo insertar el usuario.' })
         } finally { conn.release() }
       } catch { errores.push({ fila: numFila, error: 'Error inesperado al procesar la fila.' }) }
@@ -448,10 +393,10 @@ export async function POST(request: Request) {
       actualizados,
       omitidos,
       jefes: jefesAsignados,
-      supervisores: supervisoresAsignados,
       socios: sociosAsignados,
       divisiones_creadas: divisionesCreadas,
       errores,
+      revision,
     })
   } catch (error) {
     console.error('Error en importación de usuarios:', error)

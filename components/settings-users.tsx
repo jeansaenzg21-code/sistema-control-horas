@@ -38,8 +38,9 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
   const [horarioDe, setHorarioDe] = useState<{ id: number; nombre: string } | null>(null)
   const [areaDestino, setAreaDestino] = useState<Record<number, string>>({})
   const [transfiriendoId, setTransfiriendoId] = useState<number | null>(null)
+  const [normalizandoId, setNormalizandoId] = useState<number | null>(null)
 
-  const usuariosArea = usuarios.filter((u) => u.area_id === areaId && u.rol === 'personal' && !u.es_trainee)
+  const usuariosArea = usuarios.filter((u) => u.area_id === areaId && (u.rol === 'personal' || u.rol === 'supervisor') && !u.es_trainee)
   const enModoEdicion = formularioAbierto
 
   const comenzarNuevo = () => {
@@ -113,7 +114,7 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
         usuario: formulario.usuario,
         cargo: formulario.cargo,
       }
-      if (!esJefeArea || !editandoId) {
+      if (!editandoId) {
         body.rol = 'personal'
         body.area_id = areaId
       }
@@ -203,6 +204,24 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
       setError('No se pudo conectar al servidor.')
     } finally {
       setTransfiriendoId(null)
+    }
+  }
+
+  const convertirRolAnterior = async (id: number, nombre: string) => {
+    if (!esAdmin || !window.confirm(`¿Cambiar el perfil anterior de ${nombre} a Personal? Su cargo se conservará, pero dejará de tener permisos de supervisión.`)) return
+    setNormalizandoId(id)
+    setError('')
+    setExito('')
+    try {
+      const res = await fetch(`/api/usuarios/${id}`, opcionesApi({ method: 'PUT', body: { rol: 'personal' } }))
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setError(data.error || 'No se pudo actualizar el perfil.'); return }
+      await cargarUsuarios()
+      setExito(`El perfil de ${nombre} ahora es Personal; se conservó su cargo.`)
+    } catch {
+      setError('No se pudo conectar al servidor.')
+    } finally {
+      setNormalizandoId(null)
     }
   }
 
@@ -361,11 +380,21 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
                     )}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {u.rol} · {u.cargo || 'Sin cargo'}
+                    {u.rol === 'supervisor' ? 'Rol anterior · ' : ''}{u.cargo || 'Sin cargo'}
                   </p>
                 </div>
               </div>
               <div className="flex flex-none items-center gap-1.5">
+                {esAdmin && u.rol === 'supervisor' && (
+                  <button
+                    type="button"
+                    onClick={() => void convertirRolAnterior(u.id, u.nombre)}
+                    disabled={normalizandoId === u.id}
+                    className="rounded-md border border-amber-500/30 px-2 py-1 text-xs text-amber-400 disabled:opacity-50"
+                  >
+                    Pasar a Personal
+                  </button>
+                )}
                 {!u.activo && (
                   <span className="rounded-full border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-400">
                     Inactivo

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
+import { useAreas } from '@/lib/areas-context'
 import { NOMBRES_DIAS } from '@/lib/dias'
 import { normalizarDni } from '@/lib/dni'
 
@@ -44,6 +45,7 @@ interface ResultadoImportacion {
   socios?: number
   divisiones_creadas?: string[]
   errores: Array<{ fila: number; error: string }>
+  revision?: Array<{ fila: number; nombre: string; motivo: string }>
 }
 
 type TipoArchivo = 'csv' | 'xlsx'
@@ -220,6 +222,7 @@ function formatBytes(bytes: number): string {
 
 export function SettingsImportarPersonal({ areas, onClose }: Props) {
   const { cargarUsuarios } = useAuth()
+  const { cargarAreas } = useAreas()
   const [areaId, setAreaId] = useState<string>(areas[0] ? String(areas[0].id) : '')
   const [tipoArchivo, setTipoArchivo] = useState<TipoArchivo | null>(null)
   const [archivoNombre, setArchivoNombre] = useState('')
@@ -357,8 +360,8 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
       const errores = Array.isArray(data.errores)
         ? (data.errores as ResultadoImportacion['errores'])
         : []
-      if (errores.length === 0) {
-        await cargarUsuarios()
+      await Promise.all([cargarUsuarios(), cargarAreas()])
+      if (errores.length === 0 && !data.revision?.length && (data.creados ?? 0) + (data.actualizados ?? 0) > 0) {
         onClose()
         return
       }
@@ -371,8 +374,8 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
         socios: data.socios ?? 0,
         divisiones_creadas: Array.isArray(data.divisiones_creadas) ? data.divisiones_creadas : [],
         errores,
+        revision: Array.isArray(data.revision) ? data.revision : [],
       })
-      await cargarUsuarios()
     } catch {
       setMensaje({ tipo: 'error', texto: 'Error de conexión al importar.' })
     } finally {
@@ -471,7 +474,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
           {tipoArchivo === 'xlsx' && filas && (
             <div className="flex items-center gap-2 rounded-lg border border-[#7c3aed]/25 bg-[#7c3aed]/[0.06] px-3 py-2 text-[10px] text-muted-foreground">
               <KeyRound size={13} className="shrink-0 text-[#c4b5fd]" />
-              <span>El documento se conserva con ocho dígitos (DNI) o nueve (carnet de extranjería). Al reimportar se actualizan nombre, correo, documento, división y cargo de las cuentas existentes; su contraseña actual se conserva. Si falta una división se crea automáticamente, y si el correo viene vacío o repetido se genera uno interno único.</span>
+              <span>El documento se conserva con ocho dígitos (DNI) o nueve (carnet de extranjería). Al reimportar se actualizan nombre, correo, documento, división y cargo de las cuentas existentes; su contraseña actual se conserva. Si falta una división se crea automáticamente. Si el correo viene vacío se genera uno interno, y si varias personas comparten el mismo correo se conserva tal cual: el ingreso siempre es por DNI.</span>
             </div>
           )}
 
@@ -535,6 +538,14 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
                 <p className="mt-1 text-[11px] text-emerald-400">
                   Divisiones creadas: {resultado.divisiones_creadas.join(', ')}
                 </p>
+              )}
+              {!!resultado.revision?.length && (
+                <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-amber-300">
+                  <p className="text-xs font-semibold">{resultado.revision.length} cuenta(s) pendientes de revisión. Se conservaron los datos anteriores.</p>
+                  <ul className="mt-1 max-h-32 overflow-y-auto pl-4 text-[11px] list-disc">
+                    {resultado.revision.map((item) => <li key={`${item.fila}-${item.nombre}`}>Fila {item.fila}, {item.nombre}: {item.motivo}</li>)}
+                  </ul>
+                </div>
               )}
               {resultado.errores.length > 0 && (
                 <>

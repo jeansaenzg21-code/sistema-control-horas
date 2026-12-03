@@ -67,7 +67,7 @@ export function SettingsAreas() {
     if (!consulta) return []
     const terminos = consulta.split(/\s+/).filter(Boolean)
     return usuarios
-      .filter((u) => u.rol === 'personal')
+      .filter((u) => u.rol === 'personal' || u.rol === 'supervisor')
       .filter((u) => {
         const areaUsuario = areas.find((a) => a.id === u.area_id)
         const texto = normalizarBusqueda(
@@ -539,7 +539,7 @@ export function SettingsAreas() {
       {!busquedaGeneral.trim() && (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
          {areas.map((area) => {
-           const countUsuarios = usuarios.filter((u) => u.area_id === area.id && u.rol === 'personal').length
+           const countUsuarios = usuarios.filter((u) => u.area_id === area.id && (u.rol === 'personal' || u.rol === 'supervisor') && !u.es_trainee).length
            return (
             <div key={area.id} className={`flex flex-col rounded-xl border border-border bg-card p-3.5 ${area.activo ? '' : 'opacity-75'}`}>
               <div className="flex items-start justify-between gap-2">

@@ -131,12 +131,18 @@ export async function POST(request: Request) {
       if (accion === 'convertir' && correo === cuenta.correo) return error('Ingresa el nuevo correo oficial del practicante.', 400)
     }
     if (accion !== 'eliminar') {
-      const usuarioParaChequeo = accion === 'convertir' ? correo : usuario
-      const [duplicados] = await db.query<RowDataPacket[]>(
-        'SELECT id FROM usuarios WHERE (usuario = ? OR correo = ?) AND id <> ? LIMIT 1',
-        [usuarioParaChequeo, correo, accion === 'alta' ? 0 : usuarioId],
-      )
-      if (duplicados.length) return error('Ese usuario o correo ya está asociado a una cuenta.', 409)
+      const [duplicados] = accion === 'convertir'
+        ? await db.query<RowDataPacket[]>(
+            'SELECT id FROM usuarios WHERE (usuario = ? OR correo = ?) AND id <> ? LIMIT 1',
+            [correo, correo, usuarioId],
+          )
+        : await db.query<RowDataPacket[]>(
+            'SELECT id FROM usuarios WHERE usuario = ? AND id <> ? LIMIT 1',
+            [usuario, accion === 'alta' ? 0 : usuarioId],
+          )
+      if (duplicados.length) {
+        return error(accion === 'convertir' ? 'Ese usuario o correo ya está asociado a una cuenta.' : 'Ese usuario ya está asociado a una cuenta.', 409)
+      }
     }
     if (accion === 'alta') {
       const [creado] = await db.query<ResultSetHeader>(
@@ -179,7 +185,9 @@ export async function POST(request: Request) {
     confirmada = true
     return NextResponse.json({ ok: true, id: cuentaId })
   } catch (fallo) {
-    if ((fallo as { code?: string }).code === 'ER_DUP_ENTRY') return error('Ese usuario o correo ya está asociado a una cuenta.', 409)
+    if ((fallo as { code?: string }).code === 'ER_DUP_ENTRY') {
+      return error(accion === 'convertir' ? 'Ese usuario o correo ya está asociado a una cuenta.' : 'Ese usuario ya está asociado a una cuenta.', 409)
+    }
     console.error('Error al gestionar trainee:', fallo)
     return error('No se pudo guardar el cambio.', 500)
   } finally {

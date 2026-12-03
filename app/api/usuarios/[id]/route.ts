@@ -296,6 +296,9 @@ export async function PUT(
     const [rows] = await pool.query(`${seleccionarUsuario(await tieneColumnasTrainee())} WHERE u.id = ?`, [id])
     return NextResponse.json({ usuario: (rows as unknown[])[0] })
   } catch (error) {
+    if ((error as { code?: string }).code === 'ER_DUP_ENTRY') {
+      return NextResponse.json({ error: 'Ese correo ya está asociado a otra cuenta.' }, { status: 409 })
+    }
     console.error('Error al actualizar usuario:', error)
     return NextResponse.json({ error: 'Error interno del servidor.' }, { status: 500 })
   }

@@ -1,5 +1,5 @@
 export type TipoCargo = 'JEFE' | 'GERENTE' | 'SUPERVISOR' | 'PERSONAL'
-export type RolPorCargo = 'JEFE_AREA' | 'SUPERVISOR' | 'PERSONAL' | 'SOCIO'
+export type RolPorCargo = 'JEFE_AREA' | 'PERSONAL' | 'SOCIO'
 
 export function normalizarCargo(valor: unknown): string {
   return String(valor ?? '')
@@ -40,8 +40,9 @@ export function clasificarRolPorCargo(
   const cargo = normalizarCargo(valor)
   if (/\bSOCIO\b/.test(cargo)) return 'SOCIO'
   const tipo = tipoCargo(cargo)
-  if (tipo === 'JEFE') return opciones.areaYaTieneJefe || opciones.areaTieneJefeEnImportacion ? 'SUPERVISOR' : 'JEFE_AREA'
+  if (tipo === 'JEFE') return opciones.areaYaTieneJefe || opciones.areaTieneJefeEnImportacion ? 'PERSONAL' : 'JEFE_AREA'
   if (tipo === 'GERENTE' && !opciones.areaYaTieneJefe && !opciones.areaTieneJefeEnImportacion) return 'JEFE_AREA'
-  if (tipo === 'SUPERVISOR' || tipo === 'GERENTE') return 'SUPERVISOR'
+  // El cargo describe el puesto; no crea un perfil de acceso adicional.
+  if (tipo === 'SUPERVISOR' || tipo === 'GERENTE') return 'PERSONAL'
   return 'PERSONAL'
 }
