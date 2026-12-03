@@ -40,7 +40,7 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
   const [transfiriendoId, setTransfiriendoId] = useState<number | null>(null)
   const [normalizandoId, setNormalizandoId] = useState<number | null>(null)
 
-  const usuariosArea = usuarios.filter((u) => u.area_id === areaId && (u.rol === 'personal' || u.rol === 'supervisor') && !u.es_trainee)
+  const usuariosArea = usuarios.filter((u) => u.area_id === areaId && (u.rol === 'personal' || u.rol === 'supervisor' || u.rol === 'socio') && !u.es_trainee)
   const enModoEdicion = formularioAbierto
 
   const comenzarNuevo = () => {
@@ -234,7 +234,7 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
         <div>
           <h2 className="text-sm font-semibold text-foreground">Usuarios de la división</h2>
           <p className="text-sm text-muted-foreground">
-            {esJefeArea ? 'Administra los colaboradores de tu área.' : 'Estos usuarios solo acceden a los módulos de esta división.'}
+            {esJefeArea ? 'Administra los colaboradores de tu área.' : 'Personas de esta división. Los socios se administran desde Socios.'}
           </p>
         </div>
         {!enModoEdicion && (
@@ -380,7 +380,7 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
                     )}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {u.rol === 'supervisor' ? 'Rol anterior · ' : ''}{u.cargo || 'Sin cargo'}
+                    {u.rol === 'socio' ? 'Socio · ' : u.rol === 'supervisor' ? 'Rol anterior · ' : ''}{u.cargo || 'Sin cargo'}
                   </p>
                 </div>
               </div>
@@ -400,7 +400,7 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
                     Inactivo
                   </span>
                 )}
-                {!esJefeArea && (
+                {!esJefeArea && u.rol !== 'socio' && (
                   <button
                     type="button"
                     onClick={() => setHorarioDe({ id: u.id, nombre: u.nombre })}
@@ -410,7 +410,7 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
                     <Clock size={16} />
                   </button>
                 )}
-                {esAdmin && (
+                {esAdmin && u.rol !== 'socio' && (
                   <div className="flex items-center gap-1">
                     <select
                       aria-label={`Área destino para ${u.nombre}`}
@@ -435,22 +435,22 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
                     </button>
                   </div>
                 )}
-                <button
+                {u.rol !== 'socio' && <button
                   type="button"
                   onClick={() => comenzarEdicion(u.id)}
                   aria-label={`Editar ${u.nombre}`}
                   className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 >
                   <Pencil size={16} />
-                </button>
-                <button
+                </button>}
+                {u.rol !== 'socio' && <button
                   type="button"
                   onClick={() => manejarEliminar(u.id, u.nombre)}
                   aria-label={`Eliminar ${u.nombre}`}
                   className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-400"
                 >
                   <Trash2 size={16} />
-                </button>
+                </button>}
               </div>
             </div>
           ))}
