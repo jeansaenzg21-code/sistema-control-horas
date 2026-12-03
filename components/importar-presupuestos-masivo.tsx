@@ -26,7 +26,7 @@ import {
 
 import { useAuth } from '@/lib/auth-context'
 import { notifyClientesChange } from '@/lib/events'
-import { separarPresupuestosPorCliente } from '@/lib/presupuestos/separar-clientes'
+import { identidadDeHojaSeparada, separarPresupuestosPorCliente } from '@/lib/presupuestos/separar-clientes'
 import * as XLSX from 'xlsx'
 
 type Estado = 'pendiente' | 'procesando' | 'ok' | 'error'
@@ -47,6 +47,9 @@ type Previsualizacion = {
   puedeImportar: boolean
   motivoPermiso: string
 }
+
+type CatalogoLote = { areaId: number; areaNombre: string; clientes: Map<string, number> }
+const clave = (valor: string) => valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').replace(/\s+/g, ' ').trim()
 
 async function respuestaJson<T extends { error?: string }>(respuesta: Response, etapa: string): Promise<T> {
   const tipo = respuesta.headers.get('content-type') ?? ''
@@ -94,39 +97,47 @@ export function ImportarPresupuestosMasivo({
   }, [])
 
   const procesarArchivo = useCallback(
-    async (archivo: File, fila: Fila) => {
-      const previo = new FormData()
-      previo.append('archivo', archivo)
-      previo.append('sinArchivoBase64', '1')
-      previo.append('soloIdentidad', '1')
-      const respuestaPrevia = await fetch('/api/presupuestos/previsualizar', {
-        method: 'POST',
-        body: previo,
-      })
-      const previa = await respuestaJson<Previsualizacion & { error?: string }>(respuestaPrevia, 'Lectura del Excel')
-      if (!respuestaPrevia.ok) throw new Error(previa.error ?? 'No se pudo leer el Excel.')
-
-      const nombre = String(previa.cliente?.nombre ?? '').trim()
+    async (archivo: File, fila: Fila, catalogo?: CatalogoLote) => {
+      const identidad = identidadDeHojaSeparada(archivo)
+      let nombre: string
+      let areaId: number | null
+      let existente: Previsualizacion['clienteYaExiste']
+      if (identidad && catalogo) {
+        // La hoja ya fue separada y validada en el navegador. Se consulta la lista
+        // del área una sola vez para todo el lote, evitando nueve lecturas previas
+        // del mismo libro en el servidor.
+        if (clave(identidad.area) !== clave(catalogo.areaNombre)) throw new Error('El presupuesto pertenece a otra división.')
+        nombre = identidad.cliente
+        areaId = catalogo.areaId
+        const id = catalogo.clientes.get(clave(nombre))
+        existente = id ? { id, nombre, areaId } : null
+      } else {
+        const previo = new FormData()
+        previo.append('archivo', archivo)
+        previo.append('sinArchivoBase64', '1')
+        previo.append('soloIdentidad', '1')
+        const respuestaPrevia = await fetch('/api/presupuestos/previsualizar', { method: 'POST', body: previo })
+        const previa = await respuestaJson<Previsualizacion & { error?: string }>(respuestaPrevia, 'Lectura del Excel')
+        if (!respuestaPrevia.ok) throw new Error(previa.error ?? 'No se pudo leer el Excel.')
+        if (!previa.puedeImportar && !esJefeArea) throw new Error(previa.motivoPermiso || 'No tienes permiso para importar este presupuesto.')
+        nombre = String(previa.cliente?.nombre ?? '').trim()
+        areaId = Number(previa.cliente?.areaId ?? 0) || (esJefeArea ? usuario?.area_id ?? null : null)
+        existente = previa.clienteYaExiste
+      }
       if (!nombre) throw new Error('El Excel no indica el nombre del cliente.')
 
       // Si el documento trae la división se respeta. Si no, el jefe de área solo
       // puede dar de alta en la suya; un administrador tendría que corregir el
       // Excel porque no hay forma de adivinar la división.
-      const areaDetectada = Number(previa.cliente?.areaId ?? 0) || null
-      const areaId = areaDetectada ?? (esJefeArea ? usuario?.area_id ?? null : null)
       if (!areaId) throw new Error('No se pudo detectar la división. Corrige el Excel o usa el alta manual.')
       if (esJefeArea && areaId !== usuario?.area_id) {
         throw new Error('El cliente pertenece a otra división.')
       }
-      if (!previa.puedeImportar && !esJefeArea) {
-        throw new Error(previa.motivoPermiso || 'No tienes permiso para importar este presupuesto.')
-      }
 
       // El nombre puede existir en otra división: ahí no sirve reutilizarlo, hay
       // que crear el cliente en la división del Excel.
-      const existente = previa.clienteYaExiste
       const usarExistente = existente != null && (existente.areaId == null || existente.areaId === areaId)
-      let clienteId = usarExistente ? existente.id : null
+      let clienteId = usarExistente ? existente?.id ?? null : null
       let creado = false
 
       if (clienteId == null) {
@@ -149,6 +160,7 @@ export function ImportarPresupuestosMasivo({
         }
         clienteId = Number(cuerpo.id)
         creado = true
+        catalogo?.clientes.set(clave(nombre), clienteId)
       }
 
       const importacion = new FormData()
@@ -265,11 +277,25 @@ export function ImportarPresupuestosMasivo({
       setFilas(nuevas)
       setResumenAbierto(true)
       setFase('procesando')
+      let catalogo: CatalogoLote | undefined
+      if (esJefeArea && archivosPorCliente.some((archivo) => identidadDeHojaSeparada(archivo))) {
+        try {
+          const [respuestaClientes, respuestaAreas] = await Promise.all([
+            fetch(`/api/clientes?area_id=${usuario.area_id}`), fetch('/api/areas'),
+          ])
+          if (respuestaClientes.ok && respuestaAreas.ok) {
+            const clientes = await respuestaClientes.json() as Array<{ id: number; nombre: string }>
+            const areas = await respuestaAreas.json() as Array<{ id: number; nombre: string }>
+            const area = areas.find((item) => item.id === usuario.area_id)
+            if (area) catalogo = { areaId: area.id, areaNombre: area.nombre, clientes: new Map(clientes.map((cliente) => [clave(cliente.nombre), cliente.id])) }
+          }
+        } catch { /* Si el catálogo falla, cada archivo usa la lectura previa existente. */ }
+      }
       const procesarIndice = async (indice: number) => {
         const fila = nuevas[indice]
         actualizar(fila.id, { estado: 'procesando', detalle: 'Leyendo y guardando...' })
         try {
-          await procesarArchivo(archivosPorCliente[indice], fila)
+          await procesarArchivo(archivosPorCliente[indice], fila, catalogo)
         } catch (error) {
           actualizar(fila.id, {
             estado: 'error',
@@ -287,7 +313,7 @@ export function ImportarPresupuestosMasivo({
       onCompletado?.()
       if (inputArchivo.current) inputArchivo.current.value = ''
     },
-    [actualizar, onCompletado, procesando, procesarArchivo, usuario],
+    [actualizar, esJefeArea, onCompletado, procesando, procesarArchivo, usuario],
   )
 
   const reiniciar = useCallback(() => {

@@ -1,10 +1,14 @@
 import * as XLSX from 'xlsx'
 
 type ArchivoExcel = Pick<File, 'name' | 'arrayBuffer'>
-const clientesDeHojas = new WeakMap<File, string>()
+const identidadesDeHojas = new WeakMap<File, { cliente: string; area: string }>()
 
 export function clienteDeHojaSeparada(archivo: File): string | undefined {
-  return clientesDeHojas.get(archivo)
+  return identidadesDeHojas.get(archivo)?.cliente
+}
+
+export function identidadDeHojaSeparada(archivo: File): { cliente: string; area: string } | undefined {
+  return identidadesDeHojas.get(archivo)
 }
 
 function normalizar(texto: unknown): string {
@@ -49,11 +53,14 @@ export async function separarPresupuestosPorCliente(archivo: ArchivoExcel): Prom
   return [...hojas].sort((a, b) => anioDeHoja(a.nombre) - anioDeHoja(b.nombre)).map((hoja) => {
     const nuevo = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(nuevo, hoja.hoja, hoja.nombre)
-    const bytes = XLSX.write(nuevo, { type: 'array', bookType: 'xlsx' })
+    // Sin compresión, cada hoja de este libro supera 1 MB pese a que el
+    // archivo original completo ocupa ~100 KB. La carga masiva envía y guarda
+    // nueve hojas; comprimir evita inflar memoria, tráfico y paquetes MySQL.
+    const bytes = XLSX.write(nuevo, { type: 'array', bookType: 'xlsx', compression: true })
     const separado = new File([bytes], `${nombreBase} - ${hoja.cliente.replace(/[. ]+$/, '')} - ${hoja.nombre}.xlsx`, {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     })
-    clientesDeHojas.set(separado, normalizar(hoja.cliente))
+    identidadesDeHojas.set(separado, { cliente: hoja.cliente.trim(), area: hoja.area.trim() })
     return separado
   })
 }

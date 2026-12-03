@@ -55,7 +55,7 @@ const formularioVacio: FormularioCliente = {
   horas_contratadas: '',
 }
 
-const TITULO_CARPETA = 'Cartera de clientes'
+const TITULO_CARPETA = 'Cartera de clientes y presupuestos'
 const SUBTITULO_CARPETA = 'Presupuestos, bolsas de horas y desviaciones desde una sola vista.'
 
 export function SettingsClients({ onCabecera }: { onCabecera?: (titulo: string, subtitulo: string, onVolverMovil?: () => void) => void }) {
@@ -68,7 +68,7 @@ export function SettingsClients({ onCabecera }: { onCabecera?: (titulo: string, 
   const [formulario, setFormulario] = useState<FormularioCliente>(formularioVacio)
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
-  const [presupuestosDe, setPresupuestosDe] = useState<{ id: number; nombre: string } | null>(null)
+  const [presupuestosDe, setPresupuestosDe] = useState<{ id: number; nombre: string; presupuestoId?: number } | null>(null)
   const [clienteAbierto, setClienteAbierto] = useState<ClienteCartera | null>(null)
   const [importandoMasivo, setImportandoMasivo] = useState(false)
   const [solicitudesAsistente, setSolicitudesAsistente] = useState<Array<{ id: number; cliente_id: number; cliente: string; solicitante: string; cantidad: number; comentario: string | null }>>([])
@@ -192,6 +192,7 @@ export function SettingsClients({ onCabecera }: { onCabecera?: (titulo: string, 
           onEditar={(c) => { iniciarEdicion(c); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
           onEliminar={(c) => void manejarEliminar(c.id, c.nombre)}
           onImportarPresupuesto={(c) => setPresupuestosDe({ id: c.id, nombre: c.nombre })}
+          onAbrirPresupuesto={(c, presupuestoId) => setPresupuestosDe({ id: c.id, nombre: c.nombre, presupuestoId })}
           onAbrirGestion={(c) => { setClienteAbierto(c); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
           onImportarClientes={() => setImportandoMasivo(true)}
           onSolicitarAsistente={usuario?.rol === 'personal' ? solicitarAsistente : undefined}
@@ -287,6 +288,7 @@ export function SettingsClients({ onCabecera }: { onCabecera?: (titulo: string, 
       {presupuestosDe && (
         <SettingsClientePresupuestos
           cliente={presupuestosDe}
+          presupuestoInicialId={presupuestosDe.presupuestoId}
           onCerrar={() => setPresupuestosDe(null)}
         />
       )}
