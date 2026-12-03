@@ -1334,6 +1334,7 @@ function PanelServicios({ datos, vistaMovil, onActualizado }: { datos: Gestion; 
   const [mostrarAsignacion, setMostrarAsignacion] = useState(false)
   const [servicioId, setServicioId] = useState('')
   const [usuarioId, setUsuarioId] = useState('')
+  const [buscarColaborador, setBuscarColaborador] = useState('')
   const [horasNuevas, setHorasNuevas] = useState('')
   const [guardandoAsignacion, setGuardandoAsignacion] = useState(false)
   const [errorAsignacion, setErrorAsignacion] = useState('')
@@ -1384,6 +1385,10 @@ function PanelServicios({ datos, vistaMovil, onActualizado }: { datos: Gestion; 
   const candidatos = datos.candidatos.filter((persona) => !datos.equipo.some((integrante) =>
     integrante.usuarioId === persona.id && integrante.porServicio.some((asignacion) => asignacion.servicioId === Number(servicioId))
   ))
+  const consultaColaborador = buscarColaborador.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+  const candidatosVisibles = consultaColaborador
+    ? candidatos.filter((persona) => `${persona.nombre} ${persona.area ?? ''} ${persona.cargo ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(consultaColaborador))
+    : candidatos
   const abrirAsignacion = () => { setMostrarAsignacion((abierto) => !abierto); setErrorAsignacion('') }
   const formularioAsignacion = mostrarAsignacion && <form className="grid gap-3 border-b border-border p-4 sm:grid-cols-3" onSubmit={async (evento) => {
     evento.preventDefault()
@@ -1405,17 +1410,19 @@ function PanelServicios({ datos, vistaMovil, onActualizado }: { datos: Gestion; 
     } finally { setGuardandoAsignacion(false) }
   }}>
     <label className="grid gap-1 text-xs font-medium">Servicio
-      <select required value={servicioId} onChange={(evento) => { setServicioId(evento.target.value); setUsuarioId('') }} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
+      <select required value={servicioId} onChange={(evento) => { setServicioId(evento.target.value); setUsuarioId(''); setBuscarColaborador('') }} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
         <option value="">Selecciona un servicio</option>
         {servicios.map((servicio) => <option key={servicio.id} value={servicio.id}>{servicio.nombre}</option>)}
       </select>
     </label>
-    <label className="grid gap-1 text-xs font-medium">Colaborador
-      <select required value={usuarioId} onChange={(evento) => setUsuarioId(evento.target.value)} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
-        <option value="">Selecciona una persona</option>
-        {candidatos.map((persona) => <option key={persona.id} value={persona.id}>{persona.nombre}{persona.area ? ` · ${persona.area}` : ''}</option>)}
+    <div className="grid gap-1 text-xs font-medium">
+      <label htmlFor="buscar-colaborador-servicio">Colaborador</label>
+      <input id="buscar-colaborador-servicio" type="search" value={buscarColaborador} onChange={(evento) => { setBuscarColaborador(evento.target.value); setUsuarioId('') }} placeholder="Buscar por nombre, área o cargo…" className="min-w-0 rounded-lg border border-border bg-background px-3 py-2" />
+      <select required aria-label="Seleccionar colaborador" value={usuarioId} onChange={(evento) => { setUsuarioId(evento.target.value); setBuscarColaborador('') }} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
+        <option value="">{candidatosVisibles.length ? 'Selecciona una persona' : 'No se encontraron colaboradores'}</option>
+        {candidatosVisibles.map((persona) => <option key={persona.id} value={persona.id}>{persona.nombre}{persona.area ? ` · ${persona.area}` : ''}</option>)}
       </select>
-    </label>
+    </div>
     <label className="grid gap-1 text-xs font-medium">Horas a desempeñar
       <input required type="number" min="0.01" max={disponibles || undefined} step="0.01" value={horasNuevas} onChange={(evento) => setHorasNuevas(evento.target.value)} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2" />
     </label>
