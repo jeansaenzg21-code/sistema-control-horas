@@ -674,6 +674,13 @@ export async function analizarPresupuesto(archivo: Buffer): Promise<AnalisisPres
     throw new Error('No se encontró ningún bloque de presupuesto en la hoja de cotización.')
   }
 
+  const identidades = new Set(bloques.map((bloque) =>
+    `${normalizar(bloque.cliente)}|${normalizar(bloque.area)}`
+  ))
+  if (identidades.size > 1) {
+    throw new Error('El libro contiene presupuestos de varios clientes o divisiones. Impórtalo desde la carga masiva de la cartera para separarlos antes de guardar.')
+  }
+
   const detallados = bloques.filter((b) => b.origen === 'DETALLADO')
   const consolidados = bloques.filter((b) => b.origen === 'CONSOLIDADO')
 

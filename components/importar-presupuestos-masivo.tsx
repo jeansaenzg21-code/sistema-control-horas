@@ -26,6 +26,7 @@ import {
 
 import { useAuth } from '@/lib/auth-context'
 import { notifyClientesChange } from '@/lib/events'
+import { separarPresupuestosPorCliente } from '@/lib/presupuestos/separar-clientes'
 import * as XLSX from 'xlsx'
 
 type Estado = 'pendiente' | 'procesando' | 'ok' | 'error'
@@ -227,7 +228,20 @@ export function ImportarPresupuestosMasivo({
         if (inputArchivo.current) inputArchivo.current.value = ''
         return
       }
-      const nuevas: Fila[] = archivos.map((archivo, indice) => ({
+      let archivosPorCliente: File[]
+      try {
+        const grupos = await Promise.all(archivos.map(separarPresupuestosPorCliente))
+        archivosPorCliente = grupos.flat()
+      } catch (error) {
+        setFilas([{
+          id: `${Date.now()}-error`, nombre: archivos.map((archivo) => archivo.name).join(', '),
+          estado: 'error', detalle: error instanceof Error ? error.message : 'No se pudo analizar el Excel.', creado: false,
+        }])
+        setFase('completado')
+        return
+      }
+
+      const nuevas: Fila[] = archivosPorCliente.map((archivo, indice) => ({
         id: `${Date.now()}-${indice}-${Math.random().toString(36).slice(2, 8)}`,
         nombre: archivo.name,
         estado: 'pendiente',
@@ -237,11 +251,11 @@ export function ImportarPresupuestosMasivo({
       setFilas(nuevas)
       setResumenAbierto(true)
       setFase('procesando')
-      for (let indice = 0; indice < archivos.length; indice++) {
+      for (let indice = 0; indice < archivosPorCliente.length; indice++) {
         const fila = nuevas[indice]
         actualizar(fila.id, { estado: 'procesando', detalle: 'Leyendo y guardando...' })
         try {
-          await procesarArchivo(archivos[indice], fila)
+          await procesarArchivo(archivosPorCliente[indice], fila)
         } catch (error) {
           actualizar(fila.id, {
             estado: 'error',
@@ -345,7 +359,7 @@ export function ImportarPresupuestosMasivo({
               <Upload size={24} className="mx-auto mb-2 text-muted-foreground" />
               <p className="text-sm font-medium text-foreground">Sube uno o varios Excel de clientes</p>
               <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-                Acepta .xls, .xlsx y .xlsm. Para el padrón de outsourcing usa las columnas OUTSOURCING, Encargado y Asistente; se asignarán a tu división.
+                Acepta .xls, .xlsx y .xlsm. Un libro con hojas de distintos clientes se separa por cliente; las hojas de distintos años del mismo cliente permanecen juntas. Para el padrón de outsourcing usa las columnas OUTSOURCING, Encargado y Asistente.
               </p>
               <button
                 type="button"
@@ -411,7 +425,7 @@ export function ImportarPresupuestosMasivo({
                 <div className="min-w-0 flex-1">
                   <p className="text-base font-semibold text-foreground">{tituloExito}</p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {correctos} de {total} {total === 1 ? 'archivo procesado' : 'archivos procesados'}
+                    {correctos} de {total} {total === 1 ? 'presupuesto procesado' : 'presupuestos procesados'}
                     {fallidos > 0 && (
                       <>
                         {' '}
