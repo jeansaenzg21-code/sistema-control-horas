@@ -2,8 +2,8 @@
 //
 // Reglas que este archivo respeta y que no son opcionales:
 //
-// 1. Importar dos veces el MISMO archivo no duplica nada. Se calcula el SHA-256 y
-//    se busca por (empresa, cliente, hash). Si existe, se rehace su contenido.
+// 1. Importar dos veces el MISMO archivo no duplica ni rehace asignaciones.
+//    Se calcula el SHA-256 y se busca por (empresa, cliente, hash).
 // 2. Los consolidados se guardan con `origen = 'CONSOLIDADO'` y nunca cuentan
 //    como bolsa. Sin esto, importar el Excel daría 542 h en vez de 270.
 // 3. Una persona solo se vincula si su nombre coincide de forma EXACTA con un
@@ -28,7 +28,7 @@ import type { AnalisisPresupuesto } from './importar-excel'
 export type ResultadoGuardado = {
   presupuestoId: number
   version: number
-  /** El archivo ya estaba importado: se rehizo su contenido. */
+  /** El archivo ya estaba importado y se conservó su contenido. */
   yaExistia: boolean
   serviciosDetallados: number
   serviciosConsolidados: number
@@ -126,7 +126,6 @@ export async function guardarAnalisis(params: {
   const { empresaId, clienteId, usuarioId, nombreArchivo, archivo, analisis } = params
   const hash = sha256(archivo)
   const personal = await cargarUsuarios(empresaId)
-
   const conexion = await pool.getConnection()
   try {
     await conexion.beginTransaction()
@@ -136,52 +135,42 @@ export async function guardarAnalisis(params: {
       [empresaId, clienteId, hash]
     )
 
-    let presupuestoId: number
-    let version: number
-    let yaExistia: boolean
-
     if (existentes.length > 0) {
-      presupuestoId = existentes[0].id
-      version = existentes[0].version
-      yaExistia = true
-      await conexion.query(
-        `UPDATE presupuestos
-            SET analisis = ?, archivo_bytes = ?, archivo_nombre = ?,
-                estado = 'APROBADO', creado_por = ?
-          WHERE id = ?`,
-        [JSON.stringify(analisis), archivo, nombreArchivo, usuarioId, presupuestoId]
-      )
-      // Las asignaciones y servicios cuelgan por CASCADE: se van con el servicio.
-      await conexion.query('DELETE FROM presupuesto_servicios WHERE presupuesto_id = ?', [presupuestoId])
-      await conexion.query('DELETE FROM presupuesto_planificacion WHERE presupuesto_id = ?', [
-        presupuestoId,
-      ])
-    } else {
-      const [maximo] = await conexion.query<(RowDataPacket & { v: number | null })[]>(
-        'SELECT MAX(version) AS v FROM presupuestos WHERE empresa_id = ? AND cliente_id = ?',
-        [empresaId, clienteId]
-      )
-      version = Number(maximo[0]?.v ?? 0) + 1
-      // Un INSERT devuelve un ResultSetHeader con `insertId`, no una lista de filas.
-      const [nuevo] = await conexion.query<ResultSetHeader>(
-        `INSERT INTO presupuestos
-           (empresa_id, cliente_id, version, estado, archivo_nombre, archivo_hash,
-            archivo_bytes, analisis, creado_por)
-         VALUES (?, ?, ?, 'APROBADO', ?, ?, ?, ?, ?)`,
-        [
-          empresaId,
-          clienteId,
-          version,
-          nombreArchivo,
-          hash,
-          archivo,
-          JSON.stringify(analisis),
-          usuarioId,
-        ]
-      )
-      presupuestoId = nuevo.insertId
-      yaExistia = false
+      const presupuestoId = Number(existentes[0].id)
+      const [conteos] = await conexion.query<RowDataPacket[]>(`SELECT
+          SUM(s.origen <> 'CONSOLIDADO') AS detallados,
+          SUM(s.origen = 'CONSOLIDADO') AS consolidados,
+          (SELECT COUNT(*) FROM presupuesto_asignaciones a JOIN presupuesto_servicios ps ON ps.id = a.servicio_id
+            WHERE ps.presupuesto_id = ? AND a.estado = 'CONFIRMADA') AS confirmadas,
+          (SELECT COUNT(*) FROM presupuesto_asignaciones a JOIN presupuesto_servicios ps ON ps.id = a.servicio_id
+            WHERE ps.presupuesto_id = ? AND a.estado = 'PENDIENTE_REVISION') AS pendientes
+        FROM presupuesto_servicios s WHERE s.presupuesto_id = ?`, [presupuestoId, presupuestoId, presupuestoId])
+      const [cliente] = await conexion.query<RowDataPacket[]>('SELECT horas_contratadas FROM clientes WHERE id = ?', [clienteId])
+      await conexion.commit()
+      return {
+        presupuestoId, version: Number(existentes[0].version), yaExistia: true,
+        serviciosDetallados: Number(conteos[0]?.detallados ?? 0),
+        serviciosConsolidados: Number(conteos[0]?.consolidados ?? 0),
+        asignacionesConfirmadas: Number(conteos[0]?.confirmadas ?? 0),
+        asignacionesPendientes: Number(conteos[0]?.pendientes ?? 0),
+        observacionesBloqueantes: analisis.observaciones.filter((o) => o.severidad === 'BLOQUEANTE').length,
+        horasContratadas: Number(cliente[0]?.horas_contratadas ?? 0),
+      }
     }
+
+    const [maximo] = await conexion.query<(RowDataPacket & { v: number | null })[]>(
+      'SELECT MAX(version) AS v FROM presupuestos WHERE empresa_id = ? AND cliente_id = ?',
+      [empresaId, clienteId]
+    )
+    const version = Number(maximo[0]?.v ?? 0) + 1
+    const [nuevo] = await conexion.query<ResultSetHeader>(
+      `INSERT INTO presupuestos
+         (empresa_id, cliente_id, version, estado, archivo_nombre, archivo_hash,
+          archivo_bytes, analisis, creado_por)
+       VALUES (?, ?, ?, 'APROBADO', ?, ?, ?, ?, ?)`,
+      [empresaId, clienteId, version, nombreArchivo, hash, archivo, JSON.stringify(analisis), usuarioId]
+    )
+    const presupuestoId = nuevo.insertId
 
     let confirmadas = 0
     let pendientes = 0
@@ -280,24 +269,21 @@ for (const servicio of analisis.servicios) {
           totales: analisis.totales,
           observaciones: analisis.observaciones.length,
         }),
-        yaExistia
-          ? 'Reimportacion del mismo documento: se rehizo el contenido sin duplicar.'
-          : 'Importacion inicial del documento.',
+        'Importacion inicial del documento.',
         usuarioId,
       ]
     )
 
-    await conexion.commit()
-
     // El saldo del cliente se deriva de las bolsas ACTIVAS de todos sus
-    // presupuestos, no se escribe a mano. Como acabamos de encender las de este,
-    // hay que recalcularlo o el cliente se queda con el saldo anterior.
-    const horasContratadas = await recalcularHorasContratadas(pool, clienteId)
+    // presupuestos. Se actualiza en la misma transacción: una falla aquí no
+    // debe dejar un presupuesto guardado que la interfaz marque como fallido.
+    const horasContratadas = await recalcularHorasContratadas(conexion, clienteId)
+    await conexion.commit()
 
     return {
       presupuestoId,
       version,
-      yaExistia,
+      yaExistia: false,
       serviciosDetallados: detallados,
       serviciosConsolidados: consolidados,
       asignacionesConfirmadas: confirmadas,

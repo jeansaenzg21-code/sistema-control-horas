@@ -131,7 +131,7 @@ export function SettingsClientePresupuestos({
 
       setExito(
         cuerpo.yaExistia
-          ? `Documento reimportado (versión ${cuerpo.version}). ${detalle}.`
+          ? `Documento ya importado (versión ${cuerpo.version}); se conservaron sus asignaciones. ${detalle}.`
           : `Importado como versión ${cuerpo.version}: ${detalle}.`
       )
       notifyClientesChange()

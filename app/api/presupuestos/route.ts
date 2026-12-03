@@ -106,14 +106,18 @@ export async function POST(request: Request) {
   }
 
   const { guardarAnalisis } = await import('@/lib/presupuestos/guardar')
-  const resultado = await guardarAnalisis({
-    empresaId: context.activa.id,
-    clienteId,
-    usuarioId: user.id,
-    nombreArchivo: archivo.name,
-    archivo: bytes,
-    analisis,
-  })
-
-  return NextResponse.json({ ...resultado, analisis })
+  try {
+    const resultado = await guardarAnalisis({
+      empresaId: context.activa.id,
+      clienteId,
+      usuarioId: user.id,
+      nombreArchivo: archivo.name,
+      archivo: bytes,
+      analisis,
+    })
+    return NextResponse.json(resultado)
+  } catch (error) {
+    console.error('Error al guardar presupuesto importado:', error)
+    return NextResponse.json({ error: 'No se pudo guardar el presupuesto. Comprueba si aparece en el historial antes de reintentar.' }, { status: 500 })
+  }
 }

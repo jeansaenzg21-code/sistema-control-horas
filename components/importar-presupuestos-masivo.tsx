@@ -26,7 +26,7 @@ import {
 
 import { useAuth } from '@/lib/auth-context'
 import { notifyClientesChange } from '@/lib/events'
-import { clienteDeHojaSeparada, separarPresupuestosPorCliente } from '@/lib/presupuestos/separar-clientes'
+import { separarPresupuestosPorCliente } from '@/lib/presupuestos/separar-clientes'
 import * as XLSX from 'xlsx'
 
 type Estado = 'pendiente' | 'procesando' | 'ok' | 'error'
@@ -46,6 +46,18 @@ type Previsualizacion = {
   clienteYaExiste: { id: number; nombre: string; areaId: number | null } | null
   puedeImportar: boolean
   motivoPermiso: string
+}
+
+async function respuestaJson<T extends { error?: string }>(respuesta: Response, etapa: string): Promise<T> {
+  const tipo = respuesta.headers.get('content-type') ?? ''
+  if (!tipo.includes('application/json')) {
+    throw new Error(`${etapa}: el servidor devolvió un error (${respuesta.status}). Este presupuesto puede haber quedado guardado; comprueba su estado antes de reintentar.`)
+  }
+  try {
+    return await respuesta.json() as T
+  } catch {
+    throw new Error(`${etapa}: la respuesta del servidor está incompleta (${respuesta.status}). Comprueba el presupuesto antes de reintentar.`)
+  }
 }
 
 export function ImportarPresupuestosMasivo({
@@ -90,7 +102,7 @@ export function ImportarPresupuestosMasivo({
         method: 'POST',
         body: previo,
       })
-      const previa = (await respuestaPrevia.json()) as Previsualizacion & { error?: string }
+      const previa = await respuestaJson<Previsualizacion & { error?: string }>(respuestaPrevia, 'Lectura del Excel')
       if (!respuestaPrevia.ok) throw new Error(previa.error ?? 'No se pudo leer el Excel.')
 
       const nombre = String(previa.cliente?.nombre ?? '').trim()
@@ -130,7 +142,7 @@ export function ImportarPresupuestosMasivo({
             direccion: null,
           }),
         })
-        const cuerpo = (await alta.json()) as { id?: number; error?: string }
+        const cuerpo = await respuestaJson<{ id?: number; error?: string }>(alta, 'Creación del cliente')
         if (!alta.ok || !cuerpo.id) {
           throw new Error(cuerpo.error ?? 'No se pudo crear el cliente.')
         }
@@ -145,12 +157,12 @@ export function ImportarPresupuestosMasivo({
         method: 'POST',
         body: importacion,
       })
-      const resultado = (await respuestaImportacion.json()) as {
+      const resultado = await respuestaJson<{
         error?: string
         version?: number
         serviciosDetallados?: number
         yaExistia?: boolean
-      }
+      }>(respuestaImportacion, 'Importación del presupuesto')
       if (!respuestaImportacion.ok) {
         throw new Error(resultado.error ?? 'No se pudo importar el presupuesto.')
       }
@@ -158,7 +170,7 @@ export function ImportarPresupuestosMasivo({
       actualizar(fila.id, {
         estado: 'ok',
         creado,
-        detalle: `${creado ? 'Cliente creado' : 'Cliente existente'} · versión ${
+        detalle: `${resultado.yaExistia ? 'Presupuesto ya importado' : creado ? 'Cliente creado' : 'Cliente existente'} · versión ${
           resultado.version ?? '—'
         } · ${resultado.serviciosDetallados ?? 0} servicios`,
       })
@@ -264,27 +276,10 @@ export function ImportarPresupuestosMasivo({
           })
         }
       }
-      // Presupuestos del mismo cliente van en orden cronológico; clientes
-      // distintos pueden avanzar en paralelo sin duplicar altas ni versiones.
-      if (archivos.length === 1 && archivosPorCliente.length > 1) {
-        const porCliente = new Map<string, number[]>()
-        archivosPorCliente.forEach((archivo, indice) => {
-          const clave = clienteDeHojaSeparada(archivo) ?? archivo.name
-          porCliente.set(clave, [...(porCliente.get(clave) ?? []), indice])
-        })
-        const grupos = [...porCliente.values()]
-        let siguiente = 0
-        const trabajador = async () => {
-          while (siguiente < grupos.length) {
-            const grupo = grupos[siguiente++]
-            for (const indice of grupo) await procesarIndice(indice)
-          }
-        }
-        await Promise.all(Array.from({ length: Math.min(2, grupos.length) }, () => trabajador()))
-      } else {
-        for (let indice = 0; indice < archivosPorCliente.length; indice++) {
-          await procesarIndice(indice)
-        }
+      // El servidor analiza y guarda un Excel completo por solicitud. Hacerlo
+      // en paralelo agota recursos en producción y puede devolver HTML/502.
+      for (let indice = 0; indice < archivosPorCliente.length; indice++) {
+        await procesarIndice(indice)
       }
       setFase('completado')
       notifyClientesChange()
