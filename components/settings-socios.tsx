@@ -11,9 +11,9 @@
 //   - "Revocar" devuelve a `personal`, no borra nada. Un socio pasa a ver solo sus
 //     propias horas, que es lo que tenía antes de darle el rol.
 
-import { useState } from 'react'
-import { Eye, Plus } from 'lucide-react'
-import { useAuth } from '@/lib/auth-context'
+import { useRef, useState } from 'react'
+import { Eye, Pencil, Plus } from 'lucide-react'
+import { useAuth, type Usuario } from '@/lib/auth-context'
 import { useAreas } from '@/lib/areas-context'
 import { opcionesApi } from '@/lib/api-cliente'
 
@@ -21,6 +21,7 @@ interface FormularioSocio {
   nombre: string
   correo: string
   usuario: string
+  cargo: string
   password: string
   area_id: string
 }
@@ -30,20 +31,39 @@ export function SettingsSocios() {
   const { areas } = useAreas()
   const [cargando, setCargando] = useState<number | null>(null)
   const [formularioAbierto, setFormularioAbierto] = useState(false)
+  const [editandoId, setEditandoId] = useState<number | null>(null)
+  const formularioRef = useRef<HTMLFormElement>(null)
   const [formulario, setFormulario] = useState<FormularioSocio>({
-    nombre: '', correo: '', usuario: '', password: '', area_id: '',
+    nombre: '', correo: '', usuario: '', cargo: '', password: '', area_id: '',
   })
   const [error, setError] = useState('')
   const [confirmar, setConfirmar] = useState<{ usuarioExistente: { id: number; nombre: string } } | null>(null)
 
   const socios = usuarios.filter((u) => u.rol === 'socio')
   const inputClase = 'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50'
-  const divisiones = areas.filter((a) => a.activo)
+  const divisiones = areas.filter((a) => a.activo || a.id === Number(formulario.area_id))
 
   const limpiarFormulario = () => {
-    setFormulario({ nombre: '', correo: '', usuario: '', password: '', area_id: '' })
+    setFormulario({ nombre: '', correo: '', usuario: '', cargo: '', password: '', area_id: '' })
+    setEditandoId(null)
     setError('')
     setConfirmar(null)
+  }
+
+  const editarSocio = (socio: Usuario) => {
+    setEditandoId(socio.id)
+    setFormulario({
+      nombre: socio.nombre,
+      correo: socio.correo || '',
+      usuario: socio.usuario,
+      cargo: socio.cargo || '',
+      password: '',
+      area_id: socio.area_id == null ? '' : String(socio.area_id),
+    })
+    setConfirmar(null)
+    setError('')
+    setFormularioAbierto(true)
+    window.requestAnimationFrame(() => formularioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
   const manejarCambio = (campo: keyof FormularioSocio, valor: string) => {
@@ -104,12 +124,17 @@ export function SettingsSocios() {
       setError('El nombre y el usuario son obligatorios.')
       return
     }
-    if (!formulario.password) {
+    if (editandoId === null && !formulario.password) {
       setError('La contraseña es obligatoria.')
       return
     }
     if (!formulario.area_id) {
       setError('Selecciona la división del socio.')
+      return
+    }
+
+    if (editandoId !== null) {
+      await guardarEdicion(editandoId)
       return
     }
 
@@ -132,6 +157,35 @@ export function SettingsSocios() {
     await crearSocio()
   }
 
+  const guardarEdicion = async (id: number) => {
+    setCargando(id)
+    try {
+      const body: Record<string, unknown> = {
+        nombre: formulario.nombre.trim(),
+        correo: formulario.correo.trim(),
+        usuario: formulario.usuario.trim(),
+        cargo: formulario.cargo.trim(),
+      }
+      if (Number(formulario.area_id) !== socios.find((socio) => socio.id === id)?.area_id) {
+        body.area_id = Number(formulario.area_id)
+      }
+      if (formulario.password) body.password = formulario.password
+      const res = await fetch(`/api/usuarios/${id}`, opcionesApi({ method: 'PUT', body }))
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(data.error || 'No se pudo actualizar al socio.')
+        return
+      }
+      await cargarUsuarios()
+      setFormularioAbierto(false)
+      limpiarFormulario()
+    } catch {
+      setError('No se pudo conectar al servidor.')
+    } finally {
+      setCargando(null)
+    }
+  }
+
   const crearSocio = async () => {
     setError('')
     try {
@@ -141,6 +195,7 @@ export function SettingsSocios() {
           nombre: formulario.nombre,
           correo: formulario.correo,
           usuario: formulario.usuario,
+          cargo: formulario.cargo,
           password: formulario.password,
           area_id: Number(formulario.area_id),
           rol: 'socio',
@@ -199,8 +254,8 @@ export function SettingsSocios() {
         </div>
 
         {formularioAbierto && (
-          <form onSubmit={manejarGuardar} autoComplete="off" className="mt-4 rounded-xl border border-border bg-muted/30 p-4">
-            <h3 className="mb-3 text-sm font-semibold text-foreground">Nuevo socio</h3>
+          <form ref={formularioRef} onSubmit={manejarGuardar} autoComplete="off" className="mt-4 rounded-xl border border-border bg-muted/30 p-4">
+            <h3 className="mb-3 text-sm font-semibold text-foreground">{editandoId === null ? 'Nuevo socio' : 'Editar socio'}</h3>
 
             {confirmar && (
               <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
@@ -265,7 +320,7 @@ export function SettingsSocios() {
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-foreground">Contraseña</label>
+                <label className="mb-1.5 block text-sm font-medium text-foreground">Contraseña {editandoId !== null && <span className="text-muted-foreground">(vacía para conservarla)</span>}</label>
                 <input
                   type="password"
                   value={formulario.password}
@@ -274,6 +329,17 @@ export function SettingsSocios() {
                   placeholder="Contraseña"
                   autoComplete="new-password"
                   name="socio_password"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="mb-1.5 block text-sm font-medium text-foreground">Cargo</label>
+                <input
+                  type="text"
+                  value={formulario.cargo}
+                  onChange={(e) => manejarCambio('cargo', e.target.value)}
+                  className={inputClase}
+                  placeholder="Ej. Socio director"
+                  name="socio_cargo"
                 />
               </div>
               <div className="md:col-span-2">
@@ -306,9 +372,10 @@ export function SettingsSocios() {
             <div className="mt-4 flex gap-2">
               <button
                 type="submit"
+                disabled={cargando !== null}
                 className="rounded-lg bg-[#7c3aed] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#7c3aed]/90"
               >
-                Crear socio
+                {cargando === editandoId && editandoId !== null ? 'Guardando...' : editandoId === null ? 'Crear socio' : 'Guardar cambios'}
               </button>
               <button
                 type="button"
@@ -355,16 +422,26 @@ export function SettingsSocios() {
                     </p>
                   </div>
                 </div>
-                {u.id !== actual?.id && (
+                <div className="flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     disabled={cargando === u.id}
-                    onClick={() => revocar(u.id)}
-                    className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-400 disabled:opacity-50"
+                    onClick={() => editarSocio(u)}
+                    className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-50"
                   >
-                    {cargando === u.id ? 'Revocando...' : 'Revocar socio'}
+                    <Pencil size={14} /> Editar
                   </button>
-                )}
+                  {u.id !== actual?.id && (
+                    <button
+                      type="button"
+                      disabled={cargando === u.id}
+                      onClick={() => revocar(u.id)}
+                      className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-400 disabled:opacity-50"
+                    >
+                      {cargando === u.id ? 'Revocando...' : 'Revocar socio'}
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
