@@ -726,7 +726,7 @@ export function ClienteGestion({
 
 
 
-          {tabActiva === 'servicios' && <PanelServicios datos={datos} vistaMovil={vistaMovil} />}
+          {tabActiva === 'servicios' && <PanelServicios datos={datos} vistaMovil={vistaMovil} onActualizado={cargar} />}
 
 
 
@@ -1329,8 +1329,14 @@ function PanelEquipo({
 }
 
 
-function PanelServicios({ datos, vistaMovil }: { datos: Gestion; vistaMovil: boolean }) {
+function PanelServicios({ datos, vistaMovil, onActualizado }: { datos: Gestion; vistaMovil: boolean; onActualizado: () => Promise<void> }) {
   const [mostrarConsolidados, setMostrarConsolidados] = useState(false)
+  const [mostrarAsignacion, setMostrarAsignacion] = useState(false)
+  const [servicioId, setServicioId] = useState('')
+  const [usuarioId, setUsuarioId] = useState('')
+  const [horasNuevas, setHorasNuevas] = useState('')
+  const [guardandoAsignacion, setGuardandoAsignacion] = useState(false)
+  const [errorAsignacion, setErrorAsignacion] = useState('')
 
   // Se usan las filas que entrega gestion: cada ID es una bolsa del Excel.
   // Nunca fusionar dos servicios solo porque tengan el mismo nombre.
@@ -1373,6 +1379,52 @@ function PanelServicios({ datos, vistaMovil }: { datos: Gestion; vistaMovil: boo
   const totalConsolidado = consolidados.reduce((n, s) => n + s.horas, 0)
   const totalBolsas = servicios.reduce((n, s) => n + s.horas, 0)
   const diferenciaConsolidacion = totalConsolidado - totalBolsas
+  const servicioElegido = servicios.find((servicio) => servicio.id === Number(servicioId))
+  const disponibles = servicioElegido ? Math.max(0, Math.round((servicioElegido.horas - total(servicioElegido)) * 100) / 100) : 0
+  const candidatos = datos.candidatos.filter((persona) => !datos.equipo.some((integrante) =>
+    integrante.usuarioId === persona.id && integrante.porServicio.some((asignacion) => asignacion.servicioId === Number(servicioId))
+  ))
+  const abrirAsignacion = () => { setMostrarAsignacion((abierto) => !abierto); setErrorAsignacion('') }
+  const formularioAsignacion = mostrarAsignacion && <form className="grid gap-3 border-b border-border p-4 sm:grid-cols-3" onSubmit={async (evento) => {
+    evento.preventDefault()
+    setErrorAsignacion('')
+    setGuardandoAsignacion(true)
+    try {
+      const respuesta = await fetch(`/api/clientes/${datos.cliente.id}/servicios`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ presupuestoId: datos.presupuestoVigente, servicioId: Number(servicioId), usuarioId: Number(usuarioId), horas: Number(horasNuevas) }),
+      })
+      const resultado = await respuesta.json()
+      if (!respuesta.ok) throw new Error(resultado.error ?? 'No se pudo asignar al participante.')
+      await onActualizado()
+      setMostrarAsignacion(false)
+      setUsuarioId('')
+      setHorasNuevas('')
+    } catch (error) {
+      setErrorAsignacion(error instanceof Error ? error.message : 'No se pudo guardar la asignación.')
+    } finally { setGuardandoAsignacion(false) }
+  }}>
+    <label className="grid gap-1 text-xs font-medium">Servicio
+      <select required value={servicioId} onChange={(evento) => { setServicioId(evento.target.value); setUsuarioId('') }} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
+        <option value="">Selecciona un servicio</option>
+        {servicios.map((servicio) => <option key={servicio.id} value={servicio.id}>{servicio.nombre}</option>)}
+      </select>
+    </label>
+    <label className="grid gap-1 text-xs font-medium">Colaborador
+      <select required value={usuarioId} onChange={(evento) => setUsuarioId(evento.target.value)} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
+        <option value="">Selecciona una persona</option>
+        {candidatos.map((persona) => <option key={persona.id} value={persona.id}>{persona.nombre}{persona.area ? ` · ${persona.area}` : ''}</option>)}
+      </select>
+    </label>
+    <label className="grid gap-1 text-xs font-medium">Horas a desempeñar
+      <input required type="number" min="0.01" max={disponibles || undefined} step="0.01" value={horasNuevas} onChange={(evento) => setHorasNuevas(evento.target.value)} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2" />
+    </label>
+    <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
+      <span className="text-xs text-muted-foreground">{servicioElegido ? `${horas(disponibles)} disponibles en esta bolsa` : 'Elige un servicio para ver sus horas disponibles.'}</span>
+      <button type="submit" disabled={guardandoAsignacion || disponibles <= 0 || !candidatos.length} className={`${BOTON} ml-auto disabled:opacity-50`}>{guardandoAsignacion ? 'Guardando...' : 'Asignar participante'}</button>
+    </div>
+    {errorAsignacion && <p role="alert" className="text-xs text-rose-300 sm:col-span-3">{errorAsignacion}</p>}
+  </form>
 
   if (vistaMovil) {
     const integrantes = new Set(servicios.flatMap((servicio) =>
@@ -1387,6 +1439,8 @@ function PanelServicios({ datos, vistaMovil }: { datos: Gestion; vistaMovil: boo
           <div><UsersRound size={18} /><dt>Integrantes</dt><dd>{integrantes}</dd></div>
           <div><Clock size={18} /><dt>Horas propuestas</dt><dd>{horas(datos.indicadores.horasPropuestas)}</dd></div>
         </dl>
+        {datos.permisos.puedeGestionar && datos.presupuestoVigente && <button type="button" onClick={abrirAsignacion} className="m-3 rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-300">{mostrarAsignacion ? 'Cerrar' : '+ Añadir participante'}</button>}
+        {formularioAsignacion}
       </section>
       {!servicios.length && <p className="text-sm text-muted-foreground">Este presupuesto no contiene bolsas individuales.</p>}
       {servicios.map((servicio, indice) => {
@@ -1447,8 +1501,9 @@ function PanelServicios({ datos, vistaMovil }: { datos: Gestion; vistaMovil: boo
             <p className="text-[10px] text-[#9aa2b8]">{servicios.length} {servicios.length === 1 ? 'bolsa' : 'bolsas'} · integrantes, horas distribuidas y consumo</p>
           </div>
         </div>
-
+        {datos.permisos.puedeGestionar && datos.presupuestoVigente && <button type="button" onClick={abrirAsignacion} className="rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-300 hover:bg-violet-500/10">{mostrarAsignacion ? 'Cerrar' : '+ Añadir participante'}</button>}
       </div>
+      {formularioAsignacion}
       {/* Todo el detalle relevante se muestra sin clics adicionales. */}
       <div className="space-y-2 p-3">
         {servicios.length === 0 && <p className="px-2 py-5 text-xs text-[#9aa2b8]">Este presupuesto no contiene servicios con bolsas individuales.</p>}

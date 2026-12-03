@@ -98,7 +98,7 @@ export async function POST(request: Request) {
     areasDisponibles: await listarAreas(context.activa.id),
     // El archivo vuelve en base64 para que el cliente se cree y el presupuesto se
     // importe en un solo paso, sin pedirlo otra vez.
-    archivoBase64: bytes.toString('base64'),
+    ...((formulario.get('sinArchivoBase64') === '1') ? {} : { archivoBase64: bytes.toString('base64') }),
     nombreArchivo: archivo.name,
   })
 }

@@ -26,7 +26,7 @@ import {
 
 import { useAuth } from '@/lib/auth-context'
 import { notifyClientesChange } from '@/lib/events'
-import { separarPresupuestosPorCliente } from '@/lib/presupuestos/separar-clientes'
+import { clienteDeHojaSeparada, separarPresupuestosPorCliente } from '@/lib/presupuestos/separar-clientes'
 import * as XLSX from 'xlsx'
 
 type Estado = 'pendiente' | 'procesando' | 'ok' | 'error'
@@ -85,6 +85,7 @@ export function ImportarPresupuestosMasivo({
     async (archivo: File, fila: Fila) => {
       const previo = new FormData()
       previo.append('archivo', archivo)
+      previo.append('sinArchivoBase64', '1')
       const respuestaPrevia = await fetch('/api/presupuestos/previsualizar', {
         method: 'POST',
         body: previo,
@@ -251,7 +252,7 @@ export function ImportarPresupuestosMasivo({
       setFilas(nuevas)
       setResumenAbierto(true)
       setFase('procesando')
-      for (let indice = 0; indice < archivosPorCliente.length; indice++) {
+      const procesarIndice = async (indice: number) => {
         const fila = nuevas[indice]
         actualizar(fila.id, { estado: 'procesando', detalle: 'Leyendo y guardando...' })
         try {
@@ -261,6 +262,28 @@ export function ImportarPresupuestosMasivo({
             estado: 'error',
             detalle: error instanceof Error ? error.message : 'No se pudo importar.',
           })
+        }
+      }
+      // Presupuestos del mismo cliente van en orden cronológico; clientes
+      // distintos pueden avanzar en paralelo sin duplicar altas ni versiones.
+      if (archivos.length === 1 && archivosPorCliente.length > 1) {
+        const porCliente = new Map<string, number[]>()
+        archivosPorCliente.forEach((archivo, indice) => {
+          const clave = clienteDeHojaSeparada(archivo) ?? archivo.name
+          porCliente.set(clave, [...(porCliente.get(clave) ?? []), indice])
+        })
+        const grupos = [...porCliente.values()]
+        let siguiente = 0
+        const trabajador = async () => {
+          while (siguiente < grupos.length) {
+            const grupo = grupos[siguiente++]
+            for (const indice of grupo) await procesarIndice(indice)
+          }
+        }
+        await Promise.all(Array.from({ length: Math.min(2, grupos.length) }, () => trabajador()))
+      } else {
+        for (let indice = 0; indice < archivosPorCliente.length; indice++) {
+          await procesarIndice(indice)
         }
       }
       setFase('completado')
@@ -286,14 +309,9 @@ export function ImportarPresupuestosMasivo({
   const avance = total > 0 ? Math.round((procesados / total) * 100) : 0
   const actual = filas.find((fila) => fila.estado === 'procesando') ?? null
 
-  const tituloExito =
-    correctos === 0
-      ? 'No se pudo importar ningún presupuesto'
-      : creados > 0
-        ? `Se registraron ${creados} ${creados === 1 ? 'cliente' : 'clientes'} correctamente`
-        : `Se ${correctos === 1 ? 'importó' : 'importaron'} ${correctos} ${
-            correctos === 1 ? 'presupuesto' : 'presupuestos'
-          } correctamente`
+  const tituloExito = correctos === 0
+    ? 'No se pudo importar ningún presupuesto'
+    : `${correctos} ${correctos === 1 ? 'presupuesto importado' : 'presupuestos importados'}${creados > 0 ? ` · ${creados} ${creados === 1 ? 'cliente nuevo' : 'clientes nuevos'}` : ''}`
 
   return (
     <div
@@ -359,7 +377,7 @@ export function ImportarPresupuestosMasivo({
               <Upload size={24} className="mx-auto mb-2 text-muted-foreground" />
               <p className="text-sm font-medium text-foreground">Sube uno o varios Excel de clientes</p>
               <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-                Acepta .xls, .xlsx y .xlsm. Un libro con hojas de distintos clientes se separa por cliente; las hojas de distintos años del mismo cliente permanecen juntas. Para el padrón de outsourcing usa las columnas OUTSOURCING, Encargado y Asistente.
+                Acepta .xls, .xlsx y .xlsm. Cada hoja de presupuesto se importa por separado, incluso si varias pertenecen al mismo cliente. Para el padrón de outsourcing usa las columnas OUTSOURCING, Encargado y Asistente.
               </p>
               <button
                 type="button"

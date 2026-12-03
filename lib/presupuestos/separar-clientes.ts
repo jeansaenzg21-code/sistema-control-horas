@@ -1,6 +1,11 @@
 import * as XLSX from 'xlsx'
 
 type ArchivoExcel = Pick<File, 'name' | 'arrayBuffer'>
+const clientesDeHojas = new WeakMap<File, string>()
+
+export function clienteDeHojaSeparada(archivo: File): string | undefined {
+  return clientesDeHojas.get(archivo)
+}
 
 function normalizar(texto: unknown): string {
   return String(texto ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toLocaleLowerCase('es')
@@ -15,7 +20,7 @@ function datoDeCabecera(hoja: XLSX.WorkSheet, etiqueta: string): string {
   return ''
 }
 
-/** Cada cliente conserva todas sus hojas (por ejemplo, presupuestos de 2025 y 2026). */
+/** Cada hoja de presupuesto se importa como una versión independiente del cliente. */
 export async function separarPresupuestosPorCliente(archivo: ArchivoExcel): Promise<File[]> {
   if (!/\.(xlsx|xlsm)$/i.test(archivo.name)) return [archivo as File]
 
@@ -29,30 +34,26 @@ export async function separarPresupuestosPorCliente(archivo: ArchivoExcel): Prom
   })
 
   const clientes = new Set(hojas.filter((hoja) => hoja.marca).map((hoja) => normalizar(hoja.cliente)).filter(Boolean))
-  if (clientes.size <= 1) return [archivo as File]
+  if (hojas.length <= 1 || (clientes.size <= 1 && hojas.some((hoja) => !hoja.marca))) return [archivo as File]
 
   if (hojas.some((hoja) => !hoja.marca || !hoja.cliente || !hoja.area)) {
     throw new Error('El libro contiene varios clientes y hojas sin cliente, división o formato de presupuesto. Revisa esas hojas antes de importar.')
   }
 
-  const grupos = new Map<string, typeof hojas>()
-  for (const hoja of hojas) {
-    const clave = normalizar(hoja.cliente)
-    const grupo = grupos.get(clave) ?? []
-    if (grupo.length > 0 && normalizar(grupo[0].area) !== normalizar(hoja.area)) {
-      throw new Error(`El cliente ${hoja.cliente} aparece en más de una división. Separa esas hojas antes de importar.`)
-    }
-    grupo.push(hoja)
-    grupos.set(clave, grupo)
+  // La versión más reciente debe entrar al final para quedar vigente.
+  const anioDeHoja = (nombre: string) => {
+    const match = nombre.match(/(?:^|[^0-9])((?:20)?2[0-9])(?:[^0-9]|$)/)
+    return match ? Number(match[1].length === 2 ? `20${match[1]}` : match[1]) : 0
   }
-
   const nombreBase = archivo.name.replace(/\.(xlsx|xlsm)$/i, '')
-  return [...grupos.values()].map((grupo) => {
+  return [...hojas].sort((a, b) => anioDeHoja(a.nombre) - anioDeHoja(b.nombre)).map((hoja) => {
     const nuevo = XLSX.utils.book_new()
-    for (const hoja of grupo) XLSX.utils.book_append_sheet(nuevo, hoja.hoja, hoja.nombre)
+    XLSX.utils.book_append_sheet(nuevo, hoja.hoja, hoja.nombre)
     const bytes = XLSX.write(nuevo, { type: 'array', bookType: 'xlsx' })
-    return new File([bytes], `${nombreBase} - ${grupo[0].cliente}.xlsx`, {
+    const separado = new File([bytes], `${nombreBase} - ${hoja.cliente.replace(/[. ]+$/, '')} - ${hoja.nombre}.xlsx`, {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     })
+    clientesDeHojas.set(separado, normalizar(hoja.cliente))
+    return separado
   })
 }
