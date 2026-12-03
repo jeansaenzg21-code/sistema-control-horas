@@ -98,6 +98,7 @@ export function ImportarPresupuestosMasivo({
       const previo = new FormData()
       previo.append('archivo', archivo)
       previo.append('sinArchivoBase64', '1')
+      previo.append('soloIdentidad', '1')
       const respuestaPrevia = await fetch('/api/presupuestos/previsualizar', {
         method: 'POST',
         body: previo,

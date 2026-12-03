@@ -8,6 +8,7 @@ import {
   listarAreas,
 } from '@/lib/presupuestos/consultar'
 import { resolverPermiso } from '@/lib/presupuestos/permisos'
+import * as XLSX from 'xlsx'
 
 export const runtime = 'nodejs'
 
@@ -47,9 +48,33 @@ export async function POST(request: Request) {
 
   const bytes = Buffer.from(await archivo.arrayBuffer())
 
-  let analisis
+  const soloIdentidad = formulario.get('soloIdentidad') === '1'
+  let analisis: Awaited<ReturnType<typeof analizarPresupuesto>> | null = null
+  let nombreCliente: string | null = null
+  let nombreArea: string | null = null
   try {
-    analisis = await analizarPresupuesto(bytes)
+    if (soloIdentidad) {
+      const libro = XLSX.read(bytes, { type: 'buffer', sheetRows: 20, cellFormula: false, cellStyles: false })
+      if (libro.SheetNames.length !== 1) throw new Error('La carga masiva requiere una hoja por presupuesto.')
+      const hoja = libro.Sheets[libro.SheetNames[0]]
+      const normalizar = (valor: unknown) => String(valor ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+      const dato = (etiqueta: string) => {
+        for (let fila = 1; fila <= 20; fila++) {
+          if (normalizar(hoja[`D${fila}`]?.v) === etiqueta) return String(hoja[`F${fila}`]?.v ?? '').trim()
+        }
+        return ''
+      }
+      if (!Array.from({ length: 20 }, (_, indice) => normalizar(hoja[`D${indice + 1}`]?.v)).some((valor) => valor.includes('formato de presupuesto de tiempo'))) {
+        throw new Error('La hoja no tiene el formato de presupuesto de tiempo.')
+      }
+      nombreCliente = dato('cliente')
+      nombreArea = dato('area')
+      if (!nombreCliente || !nombreArea) throw new Error('La hoja debe indicar cliente y división.')
+    } else {
+      analisis = await analizarPresupuesto(bytes)
+      nombreCliente = analisis.cliente
+      nombreArea = analisis.area
+    }
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'No se pudo leer el Excel.' },
@@ -59,9 +84,9 @@ export async function POST(request: Request) {
 
   // El área del Excel se propone, nunca se impone. Si no existe en la base, el
   // usuario tiene que elegir otra a mano.
-  const area = analisis.area ? await buscarAreaPorNombre(analisis.area, context.activa.id) : null
-  const clienteExistente = analisis.cliente
-    ? await buscarClientePorNombre(analisis.cliente, context.activa.id)
+  const area = nombreArea ? await buscarAreaPorNombre(nombreArea, context.activa.id) : null
+  const clienteExistente = nombreCliente
+    ? await buscarClientePorNombre(nombreCliente, context.activa.id)
     : null
 
   const permiso = await resolverPermiso({
@@ -74,8 +99,8 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     cliente: {
-      nombre: analisis.cliente,
-      areaDetectada: analisis.area,
+      nombre: nombreCliente,
+      areaDetectada: nombreArea,
       areaId: area?.id ?? null,
       areaCoincide: area !== null,
     },
@@ -84,7 +109,7 @@ export async function POST(request: Request) {
       : null,
     puedeImportar: permiso.permitido,
     motivoPermiso: permiso.motivo,
-    resumen: {
+    ...(analisis ? { resumen: {
       hojas: analisis.hojas.length,
       serviciosDetallado: analisis.servicios.filter((s) => s.origen === 'DETALLADO').length,
       serviciosConsolidado: analisis.servicios.filter((s) => s.origen === 'CONSOLIDADO').length,
@@ -92,10 +117,8 @@ export async function POST(request: Request) {
       horasConsolidado: analisis.totales.horasSegunConsolidado,
       horasComplementario: analisis.totales.horasComplementario,
       observaciones: analisis.observaciones.length,
-      observacionesBloqueantes: analisis.observaciones.filter((o) => o.severidad === 'BLOQUEANTE')
-        .length,
-    },
-    areasDisponibles: await listarAreas(context.activa.id),
+      observacionesBloqueantes: analisis.observaciones.filter((o) => o.severidad === 'BLOQUEANTE').length,
+    }, areasDisponibles: await listarAreas(context.activa.id) } : {}),
     // El archivo vuelve en base64 para que el cliente se cree y el presupuesto se
     // importe en un solo paso, sin pedirlo otra vez.
     ...((formulario.get('sinArchivoBase64') === '1') ? {} : { archivoBase64: bytes.toString('base64') }),

@@ -655,9 +655,9 @@ export async function analizarPresupuesto(archivo: Buffer): Promise<AnalisisPres
   // Buscaba una hoja llamada "cotización", pero las cotizaciones reales se
   // nombran como el cliente: "Cotización sgsst", "PC FACTORY", "PC FACTORY (2)".
   // Con el nombre no se reconocía ninguna y el archivo se rechazaba entero.
-  const hojasCotizacion = libro.worksheets.filter((h) =>
-    leerFilas(h).some((f) => f.marca !== null)
-  )
+  const hojasCotizacion = libro.worksheets
+    .map((hoja) => ({ filas: leerFilas(hoja) }))
+    .filter(({ filas }) => filas.some((fila) => fila.marca !== null))
   if (hojasCotizacion.length === 0) {
     throw new Error(
       'El archivo no tiene ninguna hoja de presupuesto: no se encontró el formato "FORMATO DE PRESUPUESTO DE TIEMPO".'
@@ -667,7 +667,7 @@ export async function analizarPresupuesto(archivo: Buffer): Promise<AnalisisPres
   // Un archivo puede traer VARIAS cotizaciones en el mismo libro (variantes por
   // tamaño, por ejemplo). Se leen todas: quedarse con la primera perdería horas
   // sin avisar.
-  const extraccion = hojasCotizacion.map((h) => extraerBloques(leerFilas(h)))
+  const extraccion = hojasCotizacion.map(({ filas }) => extraerBloques(filas))
   const bloques = extraccion.flatMap((e) => e.servicios)
   const tareasCronograma = extraccion.reduce((t, e) => t + e.tareasCronograma, 0)
   if (bloques.length === 0) {
