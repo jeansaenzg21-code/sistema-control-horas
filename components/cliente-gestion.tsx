@@ -6,7 +6,7 @@ import Link from 'next/link'
 import styles from './cliente-gestion.module.css'
 import {
   AlertTriangle, ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Clock, FileSpreadsheet, Layers3, Pencil,
-  Loader2, UserPlus, UsersRound,
+  FolderKanban, Loader2, UserPlus, UsersRound,
 } from 'lucide-react'
 
 import {
@@ -23,10 +23,11 @@ import { useAuth } from '@/lib/auth-context'
 import { subscribeClientesChanges } from '@/lib/events'
 
 import { PanelCronogramaCliente, type TareaCronograma } from './cronograma-cliente'
+import { ProyectosPresupuestadosCliente } from './proyectos-presupuestados-cliente'
 
 
 
-type Tab = 'equipo' | 'servicios' | 'planificacion' | 'desviaciones'
+type Tab = 'proyectos' | 'equipo' | 'servicios' | 'planificacion' | 'desviaciones'
 
 const consultaMovil = '(max-width: 767px)'
 
@@ -224,6 +225,8 @@ export function ClienteGestion({
 
   onImportarPresupuesto,
 
+  onAbrirPresupuesto,
+
   onEditar,
 
 }: {
@@ -234,11 +237,13 @@ export function ClienteGestion({
 
   onImportarPresupuesto: (cliente: ClienteCartera) => void
 
+  onAbrirPresupuesto?: (cliente: ClienteCartera, presupuestoId: number) => void
+
   onEditar: (cliente: ClienteCartera) => void
 
 }) {
 
-  const [tab, setTab] = useState<Tab>('equipo')
+  const [tab, setTab] = useState<Tab>('proyectos')
   const [tabMovil, setTabMovil] = useState<Tab>('equipo')
   const [verEquipoCompleto, setVerEquipoCompleto] = useState(false)
   const [carteraMovil, setCarteraMovil] = useState<ClienteCartera['estado'][] | null>(null)
@@ -419,6 +424,8 @@ export function ClienteGestion({
   // existe, se muestra dentro del mismo panel y no como una pestaña aparte.
   const pestanas: readonly [Tab, string, typeof UsersRound][] = [
 
+    ['proyectos', 'Proyectos', FolderKanban],
+
     ['equipo', 'Equipo', UsersRound],
 
     ['servicios', 'Servicios', FileSpreadsheet],
@@ -540,7 +547,7 @@ export function ClienteGestion({
               </div>}
           </section>}
           {(!vistaMovil || tabMovil !== 'servicios') && <>
-          <div className={`${PANEL} ${styles.presupuesto} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
+          {tabActiva !== 'proyectos' && <div className={`${PANEL} ${styles.presupuesto} flex flex-wrap items-center justify-between gap-3 px-4 py-3`}>
 
             <div className="flex min-w-0 items-center gap-2.5">
 
@@ -574,7 +581,7 @@ export function ClienteGestion({
 
             )}
 
-          </div>
+          </div>}
 
           <div className={styles.metrics + ' grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5'}>
 
@@ -719,6 +726,8 @@ export function ClienteGestion({
           </div>}
 
           {vistaMovil && tabMovil === 'equipo' && verEquipoCompleto && <button type="button" className={BOTON} onClick={() => setVerEquipoCompleto(false)}>Volver al resumen del equipo</button>}
+
+          {tabActiva === 'proyectos' && <ProyectosPresupuestadosCliente clienteId={cliente.id} onAbrirPresupuesto={onAbrirPresupuesto ? (presupuestoId) => onAbrirPresupuesto(cliente, presupuestoId) : undefined} />}
 
           {tabActiva === 'equipo' && (!vistaMovil || verEquipoCompleto) && (datos.cliente.esOutsourcing
             ? <PanelEquipoCliente datos={datos} onActualizado={cargar} />

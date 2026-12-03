@@ -51,6 +51,21 @@ type Previsualizacion = {
 type CatalogoLote = { areaId: number; areaNombre: string; clientes: Map<string, number> }
 const clave = (valor: string) => valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es').replace(/\s+/g, ' ').trim()
 
+function esperaDeLimite(respuesta: Response): number {
+  const cabecera = respuesta.headers.get('retry-after')
+  const segundos = cabecera ? Number(cabecera) : NaN
+  const fecha = cabecera ? Date.parse(cabecera) : NaN
+  const espera = Number.isFinite(segundos) ? segundos * 1000 : Number.isFinite(fecha) ? fecha - Date.now() : 30_000
+  return Math.max(1_000, Math.min(120_000, espera))
+}
+
+const esperar = (milisegundos: number) => new Promise<void>((resolver) => window.setTimeout(resolver, milisegundos))
+
+async function huellaArchivo(archivo: File): Promise<string> {
+  const resumen = await crypto.subtle.digest('SHA-256', await archivo.arrayBuffer())
+  return Array.from(new Uint8Array(resumen), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 async function respuestaJson<T extends { error?: string }>(respuesta: Response, etapa: string): Promise<T> {
   const tipo = respuesta.headers.get('content-type') ?? ''
   if (!tipo.includes('application/json')) {
@@ -166,10 +181,34 @@ export function ImportarPresupuestosMasivo({
       const importacion = new FormData()
       importacion.append('archivo', archivo)
       importacion.append('cliente_id', String(clienteId))
-      const respuestaImportacion = await fetch('/api/presupuestos', {
-        method: 'POST',
-        body: importacion,
-      })
+      let respuestaImportacion: Response
+      let yaExistiaTrasLimite = false
+      for (let intento = 0; ; intento++) {
+        respuestaImportacion = await fetch('/api/presupuestos', { method: 'POST', body: importacion })
+        if (respuestaImportacion.status !== 429) break
+        actualizar(fila.id, { detalle: 'El servidor limitó las solicitudes. Esperando y comprobando si el presupuesto ya se guardó…' })
+        await esperar(esperaDeLimite(respuestaImportacion))
+        const hash = await huellaArchivo(archivo)
+        let comprobado = false
+        for (let revision = 0; revision < 3; revision++) {
+          const historial = await fetch(`/api/presupuestos?cliente_id=${clienteId}`)
+          if (historial.ok) {
+            const lista = await historial.json() as Array<{ archivoHash: string; version: number; servicios: unknown[] }>
+            const guardado = lista.find((presupuesto) => presupuesto.archivoHash === hash)
+            if (guardado) {
+              actualizar(fila.id, { estado: 'ok', creado, detalle: `Presupuesto guardado · versión ${guardado.version} · ${guardado.servicios.length} servicios` })
+              yaExistiaTrasLimite = true
+            }
+            comprobado = true
+            break
+          }
+          if (historial.status !== 429) break
+          await esperar(esperaDeLimite(historial))
+        }
+        if (yaExistiaTrasLimite) return
+        if (!comprobado || intento >= 2) throw new Error('El servidor sigue limitando la carga (429). No se pudo confirmar si quedó guardado; revisa el historial antes de volver a subirlo.')
+        actualizar(fila.id, { detalle: 'El historial confirma que aún no está guardado. Reintentando…' })
+      }
       const resultado = await respuestaJson<{
         error?: string
         version?: number
@@ -306,6 +345,7 @@ export function ImportarPresupuestosMasivo({
       // El servidor analiza y guarda un Excel completo por solicitud. Hacerlo
       // en paralelo agota recursos en producción y puede devolver HTML/502.
       for (let indice = 0; indice < archivosPorCliente.length; indice++) {
+        if (indice > 0) await esperar(2_000)
         await procesarIndice(indice)
       }
       setFase('completado')

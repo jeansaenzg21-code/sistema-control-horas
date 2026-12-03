@@ -181,6 +181,7 @@ export function SettingsClients({ onCabecera }: { onCabecera?: (titulo: string, 
           onVolver={volverACartera}
           onEditar={(c) => { iniciarEdicion(c); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
           onImportarPresupuesto={(c) => setPresupuestosDe({ id: c.id, nombre: c.nombre })}
+          onAbrirPresupuesto={(c, presupuestoId) => setPresupuestosDe({ id: c.id, nombre: c.nombre, presupuestoId })}
         />
       ) : (
         <>
@@ -192,7 +193,6 @@ export function SettingsClients({ onCabecera }: { onCabecera?: (titulo: string, 
           onEditar={(c) => { iniciarEdicion(c); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
           onEliminar={(c) => void manejarEliminar(c.id, c.nombre)}
           onImportarPresupuesto={(c) => setPresupuestosDe({ id: c.id, nombre: c.nombre })}
-          onAbrirPresupuesto={(c, presupuestoId) => setPresupuestosDe({ id: c.id, nombre: c.nombre, presupuestoId })}
           onAbrirGestion={(c) => { setClienteAbierto(c); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
           onImportarClientes={() => setImportandoMasivo(true)}
           onSolicitarAsistente={usuario?.rol === 'personal' ? solicitarAsistente : undefined}
