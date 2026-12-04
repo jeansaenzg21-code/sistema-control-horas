@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
-import { esAdministrador, esSocio, esJefeDeArea } from '@/lib/permisos'
+import { esAdministrador, esSocio } from '@/lib/permisos'
 import { resolverPermiso } from '@/lib/presupuestos/permisos'
 
 export const runtime = 'nodejs'
@@ -16,26 +16,16 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url)
   if (searchParams.get('cartera') === '1') {
-    if (!esAdministrador(user) && !esSocio(user) && !esJefeDeArea(user)) {
+    if (!esAdministrador(user) && !esSocio(user)) {
       return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
     }
     const { obtenerPresupuestosPorCliente } = await import('@/lib/presupuestos/consultar')
-    return NextResponse.json(await obtenerPresupuestosPorCliente(context.activa.id, null, false, esJefeDeArea(user) ? user.area_id : null))
+    return NextResponse.json(await obtenerPresupuestosPorCliente(context.activa.id))
   }
 
   const clienteId = Number(searchParams.get('cliente_id'))
   if (!Number.isInteger(clienteId) || clienteId <= 0) {
     return NextResponse.json({ error: 'cliente_id no es valido.' }, { status: 400 })
-  }
-
-  if (!esAdministrador(user) && !esSocio(user) && !esJefeDeArea(user)) {
-    return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
-  }
-  const { obtenerAreaDeCliente } = await import('@/lib/presupuestos/consultar')
-  const areaCliente = await obtenerAreaDeCliente(clienteId, context.activa.id)
-  if (areaCliente === null) return NextResponse.json({ error: 'El cliente no existe en esta empresa.' }, { status: 404 })
-  if (esJefeDeArea(user) && areaCliente !== user.area_id) {
-    return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
   }
 
   const { obtenerPresupuestosDeCliente } = await import('@/lib/presupuestos/consultar')

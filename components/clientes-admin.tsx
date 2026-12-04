@@ -99,7 +99,6 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
   const [presupuestoSeleccionado, setPresupuestoSeleccionado] = useState<{ cliente: ClienteCartera; presupuesto: PresupuestoLista } | null>(null)
   const [busquedaSolicitudes, setBusquedaSolicitudes] = useState('')
   const [divisionSolicitudes, setDivisionSolicitudes] = useState<number | null>(null)
-  const [clienteSolicitudes, setClienteSolicitudes] = useState<number | null>(null)
   const [paginaSolicitudes, setPaginaSolicitudes] = useState(1)
   const POR_PAGINA_SOLICITUDES = 8
   const [accionandoPresupuesto, setAccionandoPresupuesto] = useState(false)
@@ -123,7 +122,7 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
 
     if (!onCabecera) return
 
-    onCabecera('Cartera de clientes y presupuestos', 'Vista general, por división y presupuestos de toda la empresa.')
+    onCabecera('Cartera de clientes', 'Vista general, por división y presupuestos de toda la empresa.')
 
   }, [onCabecera])
 
@@ -352,16 +351,14 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
       fechaSolicitud(b.presupuesto) - fechaSolicitud(a.presupuesto) ||
       b.presupuesto.id - a.presupuesto.id
     ), [clientesCartera, presupuestosPorCliente])
-  const solicitudesDivision = solicitudes.filter(({ cliente }) =>
-    (divisionSolicitudes === null || Number(cliente.area_id) === divisionSolicitudes) &&
-    (clienteSolicitudes === null || cliente.id === clienteSolicitudes))
+  const solicitudesDivision = solicitudes.filter(({ cliente }) => divisionSolicitudes === null || Number(cliente.area_id) === divisionSolicitudes)
   const solicitudesFiltradas = solicitudesDivision.filter(({cliente,presupuesto}) => {
     if (filtroPresupuestos === 'pendientes' && presupuesto.estado !== 'EN_REVISION') return false
     if (filtroPresupuestos === 'borradores' && presupuesto.estado !== 'BORRADOR') return false
     if (filtroPresupuestos === 'aprobados' && presupuesto.estado !== 'APROBADO') return false
     if (filtroPresupuestos === 'observados' && presupuesto.estado !== 'OBSERVADO') return false
     const q = busquedaSolicitudes.trim().toLocaleLowerCase('es')
-    if (q && !(cliente.nombre + ' ' + presupuesto.id + ' ' + presupuesto.archivoNombre).toLocaleLowerCase('es').includes(q)) return false
+    if (q && !(cliente.nombre + ' ' + presupuesto.id).toLocaleLowerCase('es').includes(q)) return false
     return true
   })
   const paginasSolicitudes = Math.max(1, Math.ceil(solicitudesFiltradas.length / POR_PAGINA_SOLICITUDES))
@@ -662,7 +659,6 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
             <div className={styles.budgetSearch}>
               <div><Search size={16} aria-hidden="true" /><input value={busquedaSolicitudes} onChange={e => { setBusquedaSolicitudes(e.target.value); setPaginaSolicitudes(1) }} placeholder="Buscar cliente o presupuesto" aria-label="Buscar presupuestos" /></div>
               <select aria-label="Filtrar división" value={divisionSolicitudes ?? ''} onChange={e => { setDivisionSolicitudes(e.target.value ? Number(e.target.value) : null); setPaginaSolicitudes(1) }}><option value="">Todas las divisiones</option>{areas.map(a => <option key={a.id} value={a.id}>{a.nombre}</option>)}</select>
-              <select aria-label="Filtrar por cliente" value={clienteSolicitudes ?? ''} onChange={e => { setClienteSolicitudes(e.target.value ? Number(e.target.value) : null); setPaginaSolicitudes(1) }}><option value="">Todos los clientes</option>{clientesCartera.filter((cliente) => divisionSolicitudes === null || cliente.area_id === divisionSolicitudes).map((cliente) => <option key={cliente.id} value={cliente.id}>{cliente.nombre}</option>)}</select>
             </div>
           </div>
           <div className={styles.budgetMain} data-detail-open={Boolean(presupuestoSeleccionado)}>
@@ -672,10 +668,10 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
                 <span className={styles.budgetCount}>{solicitudesFiltradas.length} presupuestos</span>
               </div>
               <div className={styles.budgetTableScroll}><table className={styles.budgetTable}>
-                <thead><tr><th scope="col">Presupuesto / Cliente</th><th scope="col">Servicios incluidos</th><th scope="col">Total horas</th><th scope="col">Responsable</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
+                <thead><tr><th scope="col">Cliente / División</th><th scope="col">Servicios incluidos</th><th scope="col">Total horas</th><th scope="col">Responsable</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Acción</th></tr></thead>
                 <tbody>
                   {solicitudesPagina.map(({cliente,presupuesto}) => {const servicios = serviciosDe(presupuesto);const h=horasPresupuesto(presupuesto);const estado=estadosPresupuesto[presupuesto.estado];const IconoEstado=estado.icono;const activo=presupuestoSeleccionado?.presupuesto.id===presupuesto.id&&presupuestoSeleccionado?.cliente.id===cliente.id;return <tr key={`${cliente.id}-${presupuesto.id}`} data-cartera-tone={estado.tono} className={`border-t border-border/40 hover:bg-muted/20 ${activo ? styles.selectedRow : ''}`}>
-                    <td className={styles.budgetClient}><p className="font-semibold break-words" title={presupuesto.archivoNombre}>{presupuesto.archivoNombre}</p><p className="text-muted-foreground">{cliente.nombre} · {cliente.area_nombre}</p></td>
+                    <td className={styles.budgetClient}><p className="font-semibold" title={cliente.nombre}>{cliente.nombre}</p><p className="text-muted-foreground">{cliente.area_nombre}</p></td>
                     <td className={styles.budgetService}><div className={styles.serviceCell}>{servicios.length ? <>{servicios.slice(0,2).map((serv,i)=><span key={i} className={styles.serviceTag} title={etiqueta(serv,['nombre','servicio_nombre','descripcion','titulo'])}>{etiqueta(serv,['nombre','servicio_nombre','descripcion','titulo'])}</span>)}{servicios.length>2&&<span className={styles.serviceTag}>+{servicios.length-2} más</span>}</> : <span className="text-muted-foreground">Consultar detalle</span>}</div></td>
                     <td className="px-3 py-3 text-right tabular-nums">{h === null ? '—' : formato(h)}</td>
                     <td className="text-muted-foreground" title={presupuesto.creadoPor ?? undefined}>{presupuesto.creadoPor ?? '—'}</td>

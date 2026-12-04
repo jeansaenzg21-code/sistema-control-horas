@@ -66,16 +66,13 @@ function horas(n: number): string {
 export function SettingsClientePresupuestos({
   cliente,
   onCerrar,
-  presupuestoInicialId,
 }: {
   cliente: Cliente
   onCerrar: () => void
-  presupuestoInicialId?: number
 }) {
   const { usuario } = useAuth()
   const puedeImportar = usuario?.rol !== 'admin' && usuario?.rol !== 'socio'
   const [presupuestos, setPresupuestos] = useState<Presupuesto[] | null>(null)
-  const [mostrarTodos, setMostrarTodos] = useState(false)
   const [cargando, setCargando] = useState(true)
   const [subiendo, setSubiendo] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -254,11 +251,6 @@ export function SettingsClientePresupuestos({
             </div>
           )}
 
-          {presupuestoInicialId && presupuestos && presupuestos.length > 1 && (
-            <button type="button" onClick={() => setMostrarTodos((valor) => !valor)} className="rounded-lg border border-border px-3 py-1.5 text-xs text-violet-200">
-              {mostrarTodos ? 'Ver solo este presupuesto' : `Ver los ${presupuestos.length} presupuestos del cliente`}
-            </button>
-          )}
           {cargando ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Cargando...</p>
           ) : presupuestos && presupuestos.length === 0 ? (
@@ -266,7 +258,7 @@ export function SettingsClientePresupuestos({
               Este cliente todavía no tiene presupuestos importados.
             </p>
           ) : (
-            (mostrarTodos || !presupuestoInicialId ? presupuestos : presupuestos?.filter((p) => p.id === presupuestoInicialId))?.map((p) => (
+            presupuestos?.map((p) => (
               <PresupuestoVista key={p.id} presupuesto={p} />
             ))
           )}

@@ -27,7 +27,6 @@ import {
 import styles from './cartera-jefe.module.css'
 import { useAuth } from '@/lib/auth-context'
 import { subscribeClientesChanges } from '@/lib/events'
-import type { ResumenPresupuesto } from '@/lib/presupuestos/consultar'
 
 type Filtro = 'todos' | 'curso' | 'riesgo' | 'pendiente' | 'sin_presupuesto'
 
@@ -254,13 +253,12 @@ function GraficoCartera({ clientes, modo }: {
   )
 }
 
-export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, onAbrirPresupuesto, onAbrirGestion, onImportarClientes, onSolicitarAsistente, areaId = null }: {
+export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, onAbrirGestion, onImportarClientes, onSolicitarAsistente, areaId = null }: {
   onEditar: (cliente: ClienteCartera) => void
 
   onEliminar: (cliente: ClienteCartera) => void
 
   onImportarPresupuesto: (cliente: ClienteCartera) => void
-  onAbrirPresupuesto: (cliente: ClienteCartera, presupuestoId: number) => void
 
   onAbrirGestion: (cliente: ClienteCartera) => void
 
@@ -278,11 +276,6 @@ export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, o
   const soloLectura = usuario?.rol !== 'jefe_area' && usuario?.rol !== 'admin'
 
   const [datos, setDatos] = useState<Respuesta | null>(null)
-  const [presupuestosPorCliente, setPresupuestosPorCliente] = useState<Record<number, ResumenPresupuesto[]>>({})
-  const [errorPresupuestos, setErrorPresupuestos] = useState<string | null>(null)
-  const [vistaListado, setVistaListado] = useState<'presupuestos' | 'clientes'>('presupuestos')
-  const [clienteFiltrado, setClienteFiltrado] = useState('')
-  const [busquedaPresupuesto, setBusquedaPresupuesto] = useState('')
 
   const [cargando, setCargando] = useState(true)
 
@@ -305,24 +298,13 @@ export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, o
 
     try {
 
-      const [respuesta, respuestaPresupuestos] = await Promise.all([
-        fetch('/api/clientes/cartera'),
-        usuario?.rol === 'jefe_area' ? fetch('/api/presupuestos?cartera=1') : Promise.resolve(null),
-      ])
+      const respuesta = await fetch('/api/clientes/cartera')
 
       const cuerpo = await respuesta.json()
 
       if (!respuesta.ok) throw new Error(cuerpo.error ?? 'No se pudo cargar la cartera.')
 
       setDatos(cuerpo as Respuesta)
-      if (respuestaPresupuestos) {
-        if (respuestaPresupuestos.ok) {
-          setPresupuestosPorCliente(await respuestaPresupuestos.json() as Record<number, ResumenPresupuesto[]>)
-          setErrorPresupuestos(null)
-        } else {
-          setErrorPresupuestos('No se pudieron cargar los presupuestos. Puedes reintentar sin perder la cartera.')
-        }
-      }
 
       setError(null)
 
@@ -332,7 +314,7 @@ export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, o
 
     } finally { setCargando(false) }
 
-  }, [usuario?.rol])
+  }, [])
 
   useEffect(() => { void cargar() }, [cargar])
 
@@ -349,13 +331,6 @@ export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, o
   }, [cargar])
 
   const cartera = useMemo(() => (datos?.clientes ?? []).filter((cliente) => areaId == null || cliente.area_id === areaId), [datos, areaId])
-  const presupuestosVisibles = useMemo(() => cartera.flatMap((cliente) =>
-    (presupuestosPorCliente[cliente.id] ?? []).map((presupuesto) => ({ cliente, presupuesto }))
-  ).filter(({ cliente, presupuesto }) =>
-    (!clienteFiltrado || String(cliente.id) === clienteFiltrado) &&
-    (!busquedaPresupuesto.trim() || `${cliente.nombre} ${presupuesto.archivoNombre} ${presupuesto.servicios.map((servicio) => servicio.nombre).join(' ')}`
-      .toLocaleLowerCase('es-PE').includes(busquedaPresupuesto.trim().toLocaleLowerCase('es-PE')))
-  ).sort((a, b) => b.presupuesto.id - a.presupuesto.id), [cartera, presupuestosPorCliente, clienteFiltrado, busquedaPresupuesto])
   const colores = { curso: '#9b4ef6', riesgo: '#fa587c', pendiente: '#efb946', sin_presupuesto: '#77738a' }
   const distribucion = FILTROS.flatMap(({ clave, texto }) => clave === 'todos' ? [] : [{
     clave, texto, color: colores[clave], cantidad: cartera.filter(({ estado }) => coincideFiltro(estado, clave)).length,
@@ -442,38 +417,6 @@ export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, o
   if (error || !datos || !totales) return <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-4 text-sm text-rose-300">{error ?? 'No se pudo cargar la cartera.'}<button type="button" onClick={() => { setCargando(true); void cargar() }} className="ml-3 rounded-lg border border-rose-400/40 px-3 py-1 text-xs">Reintentar</button></div>
 
   const esJefeArea = usuario?.rol === 'jefe_area'
-  if (esJefeArea && vistaListado === 'presupuestos') return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Vista de cartera">
-        <button type="button" aria-pressed="true" className={PRIMARIO}>Presupuestos <span className="ml-1 rounded bg-white/15 px-1.5">{presupuestosVisibles.length}</span></button>
-        <button type="button" aria-pressed="false" onClick={() => setVistaListado('clientes')} className={BOTON}>Clientes <span className="ml-1">{cartera.length}</span></button>
-        <button type="button" onClick={onImportarClientes} className={`${PRIMARIO} ml-auto`}><FileSpreadsheet size={16} /> Importar presupuestos</button>
-      </div>
-      <div className="grid gap-2 sm:grid-cols-3">
-        <Kpi icono={<Layers3 size={19} />} etiqueta="Presupuestos cargados" valor={String(cartera.reduce((total, cliente) => total + (presupuestosPorCliente[cliente.id]?.length ?? 0), 0))} />
-        <Kpi icono={<Wallet size={19} />} etiqueta="Horas contratadas" valor={horas(totales.contratadas)} />
-        <Kpi icono={<Clock3 size={19} />} etiqueta="Horas consumidas" valor={horas(totales.consumidas)} />
-      </div>
-      <section className={`${PANEL} space-y-3 p-4`} aria-label="Presupuestos de la cartera">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold">Presupuestos</h2><span className="text-xs text-muted-foreground">Cada archivo tiene su propia ficha; un cliente puede tener varios.</span></div>
-        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(180px,260px)]">
-          <label className="relative"><Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input type="search" value={busquedaPresupuesto} onChange={(evento) => setBusquedaPresupuesto(evento.target.value)} placeholder="Buscar presupuesto o servicio…" aria-label="Buscar presupuestos" className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm" /></label>
-          <select aria-label="Filtrar por cliente" value={clienteFiltrado} onChange={(evento) => setClienteFiltrado(evento.target.value)} className="h-10 min-w-0 rounded-lg border border-border bg-background px-3 text-sm"><option value="">Todos los clientes</option>{cartera.map((cliente) => <option key={cliente.id} value={cliente.id}>{cliente.nombre}</option>)}</select>
-        </div>
-        {errorPresupuestos ? <p role="alert" className="text-sm text-rose-300">{errorPresupuestos} <button type="button" className="underline" onClick={() => { setCargando(true); void cargar() }}>Reintentar</button></p> : null}
-        <div className="grid gap-2">
-          {presupuestosVisibles.map(({ cliente, presupuesto }) => (
-            <button key={presupuesto.id} type="button" onClick={() => onAbrirPresupuesto(cliente, presupuesto.id)} className="grid min-w-0 gap-2 rounded-xl border border-border bg-background/40 p-3 text-left transition hover:border-violet-500/50 hover:bg-violet-500/5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] sm:items-center">
-              <span className="min-w-0"><strong className="block break-words text-sm">{presupuesto.archivoNombre}</strong><small className="mt-1 block text-muted-foreground">{cliente.nombre} · {cliente.area_nombre}</small></span>
-              <span className="text-xs text-muted-foreground">{presupuesto.servicios.filter((servicio) => servicio.origen !== 'CONSOLIDADO').length} servicios · {horas(presupuesto.totales.horasPresupuestadas)}</span>
-              <span className="text-xs font-medium text-violet-300">{({ APROBADO: 'Aprobado', EN_REVISION: 'En revisión', OBSERVADO: 'Observado', BORRADOR: 'Borrador' })[presupuesto.estado]} · Ver detalle →</span>
-            </button>
-          ))}
-          {!errorPresupuestos && presupuestosVisibles.length === 0 && <p className="py-6 text-center text-sm text-muted-foreground">No hay presupuestos para este cliente o búsqueda.</p>}
-        </div>
-      </section>
-    </div>
-  )
   const graficoDistribucion = (
     <section className={styles.panel}>
               <h2 className={styles.heading}><Layers3 size={20} aria-hidden="true" />Distribución de la cartera del área</h2>
@@ -491,7 +434,6 @@ export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, o
 
   return (
     <div className={styles.cartera} data-cartera-jefe={esJefeArea || undefined}>
-      {esJefeArea && <div className="flex gap-2"><button type="button" aria-pressed="false" onClick={() => setVistaListado('presupuestos')} className={BOTON}>Presupuestos</button><button type="button" aria-pressed="true" className={PRIMARIO}>Clientes</button></div>}
       {/* Dos columnas independientes: los cuatro indicadores y la cartera a la izquierda;
           distribución y alertas comienzan ARRIBA, en el espacio liberado a la derecha. */}
       <section aria-label="Cartera y alertas" className={styles.layout}>

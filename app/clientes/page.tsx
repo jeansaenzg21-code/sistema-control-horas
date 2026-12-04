@@ -7,7 +7,7 @@ import { SettingsClients } from '@/components/settings-clients'
 import { ClientesAdmin } from '@/components/clientes-admin'
 import { useAuth } from '@/lib/auth-context'
 
-const TITULO_CARPETA = 'Cartera de clientes y presupuestos'
+const TITULO_CARPETA = 'Cartera de clientes'
 const SUBTITULO_CARPETA = 'Presupuestos, bolsas de horas y desviaciones desde una sola vista.'
 
 export default function ClientesPage() {
