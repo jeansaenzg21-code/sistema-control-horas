@@ -34,7 +34,7 @@ function Cabecera({ icono: Icono, titulo, descripcion, enlace }: { icono: Lucide
   </div>
 }
 
-function TendenciaCumplimiento({ datos, usuarios }: { datos: CumplimientoReporte | null | undefined; usuarios: { id: number; correo?: string | null }[] }) {
+function TendenciaCumplimiento({ datos, usuarios, horasPorUsuario, vistaMovil = false }: { datos: CumplimientoReporte | null | undefined; usuarios: { id: number; correo?: string | null }[]; horasPorUsuario?: Array<{ usuario_id: number; horas: number }>; vistaMovil?: boolean }) {
   const id = useId()
   const [colaboradorId, setColaboradorId] = useState('')
   const colaboradores = datos?.colaboradores ?? []
@@ -42,6 +42,11 @@ function TendenciaCumplimiento({ datos, usuarios }: { datos: CumplimientoReporte
   const personas = seleccionado ? [seleccionado] : colaboradores
   const opciones = colaboradores.map(({ id, nombre }) => ({ id, nombre: primerNombreYApellido(nombre, usuarios.find((usuario) => usuario.id === id)?.correo) }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  const nombres = new Map(opciones.map((persona) => [persona.id, persona.nombre]))
+  const horasRegistradas = new Map((horasPorUsuario ?? []).map((fila) => [fila.usuario_id, fila.horas]))
+  const integrantes = [...colaboradores].sort((a, b) => (horasRegistradas.get(b.id) ?? 0) - (horasRegistradas.get(a.id) ?? 0) || (nombres.get(a.id) ?? '').localeCompare(nombres.get(b.id) ?? '', 'es'))
+  const maxHoras = Math.max(0, ...integrantes.map((persona) => horasRegistradas.get(persona.id) ?? 0))
+  const pasoHoras = Math.max(2, Math.ceil(maxHoras / 8) * 2)
   const semanas = (datos?.periodo.semanas ?? []).map((semana) => {
     let exigibles = 0
     let reportados = 0
@@ -60,8 +65,8 @@ function TendenciaCumplimiento({ datos, usuarios }: { datos: CumplimientoReporte
   const trazo = puntos.map(({ x, y }) => x + ',' + y).join(' ')
   return <section className={styles.panel}>
     <div className={styles.trendHeader}>
-    <Cabecera icono={BarChart3} titulo={seleccionado ? "Cumplimiento individual" : "Cumplimiento del equipo"}
-      descripcion={datos ? 'Días reportados sobre días exigibles · ' + meses.format(new Date(datos.periodo.hasta + 'T00:00:00Z')) : 'Días reportados sobre días exigibles'} />
+    <Cabecera icono={BarChart3} titulo={!vistaMovil && !seleccionado ? 'Horas registradas por integrante' : seleccionado ? 'Cumplimiento individual' : 'Cumplimiento del equipo'}
+      descripcion={!vistaMovil && !seleccionado ? `${integrantes.length} integrantes · período seleccionado` : datos ? 'Días reportados sobre días exigibles · ' + meses.format(new Date(datos.periodo.hasta + 'T00:00:00Z')) : 'Días reportados sobre días exigibles'} />
     {opciones.length > 0 && <SelectorDivision
       areas={opciones}
       areaId={seleccionado ? colaboradorId : ''}
@@ -71,7 +76,18 @@ function TendenciaCumplimiento({ datos, usuarios }: { datos: CumplimientoReporte
       todas="Todo el equipo"
     />}
     </div>
-    {puntos.length ? <svg className={styles.chart} viewBox="0 0 620 143" role="img"
+    {!vistaMovil && !seleccionado ? integrantes.length > 0 ? <div className={styles.graficoHoras}>
+      <div className={styles.ejeHoras} aria-hidden="true">{[4, 3, 2, 1, 0].map((indice) => <span key={indice}>{indice * pasoHoras}h</span>)}</div>
+      <div className={styles.desplazamientoHoras} role="region" aria-label="Horas registradas por integrante" tabIndex={0}>
+        <div className={styles.columnasHoras} style={{ minWidth: integrantes.length * 120, gridTemplateColumns: `repeat(${integrantes.length}, minmax(0, 1fr))` }}>
+          {integrantes.map((persona) => <div className={styles.columnaHoras} key={persona.id}>
+            <div className={styles.pistaHoras}><div className={styles.barraHoras} style={{ height: `${(horasRegistradas.get(persona.id) ?? 0) / (pasoHoras * 4) * 100}%` }} /></div>
+            <span title={persona.nombre}>{nombres.get(persona.id) ?? persona.nombre}</span>
+            <strong>{formatoHoras(horasRegistradas.get(persona.id) ?? 0)}</strong>
+          </div>)}
+        </div>
+      </div>
+    </div> : <p className={styles.empty}>Sin integrantes para mostrar en este período.</p> : puntos.length ? <svg className={styles.chart} viewBox="0 0 620 143" role="img"
       aria-label={puntos.map(({ fin, porcentaje }) => fechaCorta.format(new Date(fin + 'T00:00:00Z')) + ': ' + porcentaje + '%').join(', ')}>
       <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor="#a53cf2" stopOpacity=".65" /><stop offset="100%" stopColor="#a53cf2" stopOpacity="0" /></linearGradient></defs>
       {[0, 20, 40, 60, 80, 100].map((marca) => <g key={marca}><line x1="45" x2="603" y1={114 - marca * .92} y2={114 - marca * .92} /><text x="38" y={118 - marca * .92} textAnchor="end">{marca}%</text></g>)}
@@ -199,7 +215,7 @@ export function DashboardJefeArea() {
         </section>
       </>}
       {vistaMovil === 'Equipo' && <>
-        <TendenciaCumplimiento datos={datos.cumplimiento} usuarios={usuarios} />
+        <TendenciaCumplimiento datos={datos.cumplimiento} usuarios={usuarios} vistaMovil />
         <section className={styles.panel}>
           <Cabecera icono={UsersRound} titulo="Desempeño del equipo" enlace={{ href: '/cumplimiento', texto: 'Ver equipo' }} />
           <ul className={styles.equipoMovil}>{equipo.map((persona) => <li key={persona.id}>
@@ -228,7 +244,7 @@ export function DashboardJefeArea() {
       <div className={styles.body}>
         <div className={styles.overview}>
           <div className={styles.chartRow}>
-            <TendenciaCumplimiento datos={datos.cumplimiento} usuarios={usuarios} />
+            <TendenciaCumplimiento datos={datos.cumplimiento} usuarios={usuarios} horasPorUsuario={datos.resumen?.por_usuario} />
             <section className={styles.panel}>
               <Cabecera icono={Layers3} titulo="Distribución de horas" descripcion="Según la clasificación de facturación" />
               <div className={styles.billing}>
