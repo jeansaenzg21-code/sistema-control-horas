@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { opcionesApi } from '@/lib/api-cliente'
-import { CheckCircle2, Loader2, Plus, Trash2 } from 'lucide-react'
+import { CheckCircle2, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
 
 interface ActividadCatalogo {
   id: number
@@ -70,6 +70,10 @@ export function SettingsActividades() {
   const [mostrarInactivas, setMostrarInactivas] = useState(false)
   const [eliminandoId, setEliminandoId] = useState<number | null>(null)
   const [mensajeLista, setMensajeLista] = useState<Mensaje | null>(null)
+  const [editandoId, setEditandoId] = useState<number | null>(null)
+  const [editarNombre, setEditarNombre] = useState('')
+  const [editarCodigo, setEditarCodigo] = useState('')
+  const [guardandoEdicion, setGuardandoEdicion] = useState(false)
 
   const cargar = useCallback(async () => {
     setCargando(true)
@@ -184,6 +188,41 @@ export function SettingsActividades() {
       setMensajeLista({ tipo: 'error', texto: 'Error de conexión al eliminar la actividad.' })
     } finally {
       setEliminandoId(null)
+    }
+  }
+
+  const iniciarEdicion = (actividad: ActividadCatalogo) => {
+    setEditandoId(actividad.id)
+    setEditarNombre(actividad.nombre)
+    setEditarCodigo(actividad.codigo ?? '')
+    setMensajeLista(null)
+  }
+
+  const guardarEdicion = async () => {
+    if (editandoId === null || guardandoEdicion) return
+    if (!editarNombre.trim()) {
+      setMensajeLista({ tipo: 'error', texto: 'Escribe el nombre de la actividad.' })
+      return
+    }
+    setGuardandoEdicion(true)
+    setMensajeLista(null)
+    try {
+      const res = await fetch(`/api/tipos-actividad/${editandoId}`, opcionesApi({
+        method: 'PATCH',
+        body: { nombre: editarNombre.trim(), codigo: editarCodigo.trim() || null },
+      }))
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setMensajeLista({ tipo: 'error', texto: data.error || 'No se pudo editar la actividad.' })
+        return
+      }
+      setEditandoId(null)
+      setMensajeLista({ tipo: 'ok', texto: 'Actividad actualizada.' })
+      await cargar()
+    } catch {
+      setMensajeLista({ tipo: 'error', texto: 'Error de conexión al editar la actividad.' })
+    } finally {
+      setGuardandoEdicion(false)
     }
   }
 
@@ -387,9 +426,9 @@ export function SettingsActividades() {
                         )}
                       </td>
                       <td className="px-3 py-2 font-mono text-xs text-muted-foreground">
-                        {fila.actividad.codigo || '—'}
+                        {editandoId === fila.actividad.id ? <input aria-label="Código de actividad" value={editarCodigo} onChange={(evento) => setEditarCodigo(evento.target.value)} maxLength={32} disabled={!catalogo.conCodigo || guardandoEdicion} className="w-24 rounded-md border border-violet-500/50 bg-background px-2 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-violet-500/30 disabled:opacity-50" /> : fila.actividad.codigo || '—'}
                       </td>
-                      <td className="px-3 py-2 text-foreground">{fila.actividad.nombre}</td>
+                      <td className="px-3 py-2 text-foreground">{editandoId === fila.actividad.id ? <input aria-label="Nombre de actividad" value={editarNombre} onChange={(evento) => setEditarNombre(evento.target.value)} maxLength={255} disabled={guardandoEdicion} onKeyDown={(evento) => { if (evento.key === 'Enter') { evento.preventDefault(); void guardarEdicion() } else if (evento.key === 'Escape') setEditandoId(null) }} className="w-full min-w-48 rounded-md border border-violet-500/50 bg-background px-2 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-violet-500/30" /> : fila.actividad.nombre}</td>
                       <td className="px-3 py-2">
                         <span
                           className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
@@ -402,6 +441,11 @@ export function SettingsActividades() {
                         </span>
                       </td>
                       <td className="px-3 py-2 text-right">
+                        {editandoId === fila.actividad.id ? <span className="inline-flex items-center gap-1">
+                          <button type="button" onClick={() => void guardarEdicion()} disabled={guardandoEdicion || !editarNombre.trim()} className="rounded-md bg-violet-600 px-2 py-1 text-xs font-semibold text-white hover:bg-violet-500 disabled:opacity-50">{guardandoEdicion ? 'Guardando…' : 'Guardar'}</button>
+                          <button type="button" onClick={() => setEditandoId(null)} disabled={guardandoEdicion} aria-label="Cancelar edición" className="rounded-md border border-border p-1 text-muted-foreground hover:bg-muted disabled:opacity-50"><X size={15} /></button>
+                        </span> : <span className="inline-flex items-center gap-1">
+                        <button type="button" onClick={() => iniciarEdicion(fila.actividad)} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-foreground transition-colors hover:bg-muted"><Pencil size={12} />Editar</button>
                         <button
                           type="button"
                           onClick={() => void eliminar(fila)}
@@ -415,6 +459,7 @@ export function SettingsActividades() {
                           )}
                           Eliminar
                         </button>
+                        </span>}
                       </td>
                     </tr>
                   ))}
