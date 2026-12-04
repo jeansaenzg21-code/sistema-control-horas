@@ -69,6 +69,7 @@ export type ClienteCartera = {
   servicios: string[]
 
   serviciosConteo: number
+  presupuestosConteo: number
 
   estado: EstadoCliente
 

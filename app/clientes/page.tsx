@@ -8,7 +8,7 @@ import { ClientesAdmin } from '@/components/clientes-admin'
 import { useAuth } from '@/lib/auth-context'
 
 const TITULO_CARPETA = 'Cartera de clientes'
-const SUBTITULO_CARPETA = 'Presupuestos, bolsas de horas y desviaciones desde una sola vista.'
+const SUBTITULO_CARPETA = 'Gestión de clientes, presupuestos y servicios contratados.'
 
 export default function ClientesPage() {
   const { usuario, cargando } = useAuth()

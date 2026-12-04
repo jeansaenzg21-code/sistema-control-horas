@@ -25,6 +25,7 @@ import {
 } from './cartera-ui'
 
 import styles from './cartera-jefe.module.css'
+import { CarteraJefeDesktop } from './cartera-jefe-desktop'
 import { useAuth } from '@/lib/auth-context'
 import { subscribeClientesChanges } from '@/lib/events'
 
@@ -97,7 +98,7 @@ function AccionesCliente({ cliente, onEditar, onEliminar, onImportarPresupuesto,
 
   onImportarPresupuesto: (cliente: ClienteCartera) => void
 
-  onAbrirGestion: (cliente: ClienteCartera) => void
+  onAbrirGestion: (cliente: ClienteCartera, presupuestoId?: number) => void
 
   /** Perfil SOCIO: solo el botón de ver. */
   soloLectura: boolean
@@ -260,7 +261,7 @@ export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, o
 
   onImportarPresupuesto: (cliente: ClienteCartera) => void
 
-  onAbrirGestion: (cliente: ClienteCartera) => void
+  onAbrirGestion: (cliente: ClienteCartera, presupuestoId?: number) => void
 
   /** Alta de uno o varios clientes desde Excel. */
   onImportarClientes: () => void
@@ -434,6 +435,7 @@ export function CarteraClientes({ onEditar, onEliminar, onImportarPresupuesto, o
 
   return (
     <div className={styles.cartera} data-cartera-jefe={esJefeArea || undefined}>
+      {esJefeArea && <CarteraJefeDesktop clientes={cartera} onAbrirGestion={onAbrirGestion} onImportarClientes={onImportarClientes} onEditar={onEditar} onEliminar={onEliminar} onImportarPresupuesto={onImportarPresupuesto} />}
       {/* Dos columnas independientes: los cuatro indicadores y la cartera a la izquierda;
           distribución y alertas comienzan ARRIBA, en el espacio liberado a la derecha. */}
       <section aria-label="Cartera y alertas" className={styles.layout}>

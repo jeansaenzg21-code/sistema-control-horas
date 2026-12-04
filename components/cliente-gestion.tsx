@@ -6,7 +6,7 @@ import Link from 'next/link'
 import styles from './cliente-gestion.module.css'
 import {
   AlertTriangle, ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, Clock, FileSpreadsheet, Layers3, Pencil,
-  Loader2, UserPlus, UsersRound,
+  Loader2, Search, UserPlus, UsersRound, X,
 } from 'lucide-react'
 
 import {
@@ -145,7 +145,7 @@ type Desviacion = {
 
 }
 
-type Candidato = { id: number; nombre: string; cargo: string | null; area_id: number | null; area: string | null; yaAsignado: boolean }
+type Candidato = { id: number; nombre: string; cargo: string | null; area_id: number | null; area: string | null; esTrainee: boolean; yaAsignado: boolean }
 
 type Gestion = {
 
@@ -219,6 +219,7 @@ type Gestion = {
 export function ClienteGestion({
 
   cliente,
+  presupuestoId = null,
 
   onVolver,
 
@@ -229,6 +230,7 @@ export function ClienteGestion({
 }: {
 
   cliente: ClienteCartera
+  presupuestoId?: number | null
 
   onVolver: () => void
 
@@ -265,7 +267,7 @@ export function ClienteGestion({
 
     try {
 
-      const r = await fetch(`/api/clientes/${cliente.id}/gestion`)
+      const r = await fetch(`/api/clientes/${cliente.id}/gestion${presupuestoId === null ? '' : `?presupuesto_id=${presupuestoId}`}`)
 
       const cuerpo = await r.json()
 
@@ -287,7 +289,7 @@ export function ClienteGestion({
 
     }
 
-  }, [cliente.id])
+  }, [cliente.id, presupuestoId])
 
 
 
@@ -1332,12 +1334,22 @@ function PanelEquipo({
 function PanelServicios({ datos, vistaMovil, onActualizado }: { datos: Gestion; vistaMovil: boolean; onActualizado: () => Promise<void> }) {
   const [mostrarConsolidados, setMostrarConsolidados] = useState(false)
   const [mostrarAsignacion, setMostrarAsignacion] = useState(false)
+  const [comboAbierto, setComboAbierto] = useState(false)
   const [servicioId, setServicioId] = useState('')
   const [usuarioId, setUsuarioId] = useState('')
   const [buscarColaborador, setBuscarColaborador] = useState('')
   const [horasNuevas, setHorasNuevas] = useState('')
   const [guardandoAsignacion, setGuardandoAsignacion] = useState(false)
   const [errorAsignacion, setErrorAsignacion] = useState('')
+
+  useEffect(() => {
+    if (!mostrarAsignacion) return
+    const cerrar = (evento: KeyboardEvent) => { if (evento.key === 'Escape') { setComboAbierto(false); setMostrarAsignacion(false) } }
+    const previo = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    document.addEventListener('keydown', cerrar)
+    return () => { document.body.style.overflow = previo; document.removeEventListener('keydown', cerrar) }
+  }, [mostrarAsignacion])
 
   // Se usan las filas que entrega gestion: cada ID es una bolsa del Excel.
   // Nunca fusionar dos servicios solo porque tengan el mismo nombre.
@@ -1374,64 +1386,58 @@ function PanelServicios({ datos, vistaMovil, onActualizado }: { datos: Gestion; 
   }
 
   const servicios = datos.servicios.filter(s => s.origen !== 'CONSOLIDADO')
+  const servicioIdEfectivo = servicios.length === 1 ? String(servicios[0].id) : servicioId
   const total = (s: FilaServicio) => (porServicio.get(s.id) ?? []).reduce((n, persona) => n + persona.horas, 0)
   // Las referencias consolidadas se comparan, nunca se suman a las bolsas.
   const consolidados = datos.servicios.filter(s => s.origen === 'CONSOLIDADO')
   const totalConsolidado = consolidados.reduce((n, s) => n + s.horas, 0)
   const totalBolsas = servicios.reduce((n, s) => n + s.horas, 0)
   const diferenciaConsolidacion = totalConsolidado - totalBolsas
-  const servicioElegido = servicios.find((servicio) => servicio.id === Number(servicioId))
+  const servicioElegido = servicios.find((servicio) => servicio.id === Number(servicioIdEfectivo))
   const disponibles = servicioElegido ? Math.max(0, Math.round((servicioElegido.horas - total(servicioElegido)) * 100) / 100) : 0
   const candidatos = datos.candidatos.filter((persona) => !datos.equipo.some((integrante) =>
-    integrante.usuarioId === persona.id && integrante.porServicio.some((asignacion) => asignacion.servicioId === Number(servicioId))
+    integrante.usuarioId === persona.id && integrante.porServicio.some((asignacion) => asignacion.servicioId === Number(servicioIdEfectivo))
   ))
   const consultaColaborador = buscarColaborador.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
   const candidatosVisibles = consultaColaborador
-    ? candidatos.filter((persona) => `${persona.nombre} ${persona.area ?? ''} ${persona.cargo ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(consultaColaborador))
+    ? candidatos.filter((persona) => `${persona.nombre} ${persona.area ?? ''} ${persona.cargo ?? ''} ${persona.esTrainee ? 'trainee traine' : ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(consultaColaborador))
     : candidatos
-  const abrirAsignacion = () => { setMostrarAsignacion((abierto) => !abierto); setErrorAsignacion('') }
-  const formularioAsignacion = mostrarAsignacion && <form className="grid gap-3 border-b border-border p-4 sm:grid-cols-3" onSubmit={async (evento) => {
+  const colaboradorElegido = candidatos.find((persona) => persona.id === Number(usuarioId))
+  const cerrarAsignacion = () => { setMostrarAsignacion(false); setComboAbierto(false); setErrorAsignacion('') }
+  const abrirAsignacion = () => { setMostrarAsignacion(true); setServicioId(servicios.length === 1 ? String(servicios[0].id) : ''); setUsuarioId(''); setBuscarColaborador(''); setComboAbierto(false); setHorasNuevas(''); setErrorAsignacion('') }
+  const formularioAsignacion = mostrarAsignacion && createPortal(<div className={styles.asignacionOverlay} onMouseDown={(evento) => { if (evento.target === evento.currentTarget) cerrarAsignacion() }}>
+    <form role="dialog" aria-modal="true" aria-labelledby="titulo-asignacion-servicio" className={styles.asignacionModal} onSubmit={async (evento) => {
     evento.preventDefault()
     setErrorAsignacion('')
     setGuardandoAsignacion(true)
     try {
       const respuesta = await fetch(`/api/clientes/${datos.cliente.id}/servicios`, {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ presupuestoId: datos.presupuestoVigente, servicioId: Number(servicioId), usuarioId: Number(usuarioId), horas: Number(horasNuevas) }),
+        body: JSON.stringify({ presupuestoId: datos.presupuestoVigente, servicioId: Number(servicioIdEfectivo), usuarioId: Number(usuarioId), horas: Number(horasNuevas) }),
       })
       const resultado = await respuesta.json()
       if (!respuesta.ok) throw new Error(resultado.error ?? 'No se pudo asignar al participante.')
       await onActualizado()
-      setMostrarAsignacion(false)
+      cerrarAsignacion()
       setUsuarioId('')
       setHorasNuevas('')
     } catch (error) {
       setErrorAsignacion(error instanceof Error ? error.message : 'No se pudo guardar la asignación.')
     } finally { setGuardandoAsignacion(false) }
   }}>
-    <label className="grid gap-1 text-xs font-medium">Servicio
-      <select required value={servicioId} onChange={(evento) => { setServicioId(evento.target.value); setUsuarioId(''); setBuscarColaborador('') }} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
-        <option value="">Selecciona un servicio</option>
-        {servicios.map((servicio) => <option key={servicio.id} value={servicio.id}>{servicio.nombre}</option>)}
-      </select>
-    </label>
-    <div className="grid gap-1 text-xs font-medium">
-      <label htmlFor="buscar-colaborador-servicio">Colaborador</label>
-      <input id="buscar-colaborador-servicio" type="search" value={buscarColaborador} onChange={(evento) => { setBuscarColaborador(evento.target.value); setUsuarioId('') }} placeholder="Buscar por nombre, área o cargo…" className="min-w-0 rounded-lg border border-border bg-background px-3 py-2" />
-      <select required aria-label="Seleccionar colaborador" value={usuarioId} onChange={(evento) => { setUsuarioId(evento.target.value); setBuscarColaborador('') }} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2">
-        <option value="">{candidatosVisibles.length ? 'Selecciona una persona' : 'No se encontraron colaboradores'}</option>
-        {candidatosVisibles.map((persona) => <option key={persona.id} value={persona.id}>{persona.nombre}{persona.area ? ` · ${persona.area}` : ''}</option>)}
-      </select>
+    <header className={styles.asignacionHeader}><span className={styles.asignacionIcono}><UserPlus size={21} /></span><span><h2 id="titulo-asignacion-servicio">Añadir colaborador</h2><p>Asigna una persona y sus horas a la bolsa del servicio.</p></span><button type="button" onClick={cerrarAsignacion} aria-label="Cerrar"><X size={19} /></button></header>
+    <div className={styles.asignacionContenido}>
+      {servicios.length === 1 ? <div className={styles.servicioAutomatico}><span>Servicio</span><strong>{servicios[0].nombre}</strong><small>Seleccionado automáticamente porque este presupuesto tiene un solo servicio.</small></div> : <label className={styles.asignacionCampo}>Servicio<select required value={servicioId} onChange={(evento) => { setServicioId(evento.target.value); setUsuarioId(''); setBuscarColaborador('') }}><option value="">Selecciona un servicio</option>{servicios.map((servicio) => <option key={servicio.id} value={servicio.id}>{servicio.nombre}</option>)}</select></label>}
+      <div className={styles.asignacionCampo}><label htmlFor="buscar-colaborador-servicio">Colaborador</label><div className={styles.colaboradorCombo}>
+        <div className={styles.colaboradorEntrada}><Search size={18} aria-hidden="true" /><input id="buscar-colaborador-servicio" type="text" role="combobox" aria-expanded={comboAbierto} aria-controls="opciones-colaboradores-servicio" aria-autocomplete="list" value={comboAbierto ? buscarColaborador : colaboradorElegido?.nombre ?? ''} onFocus={() => { setComboAbierto(true); setBuscarColaborador('') }} onChange={(evento) => { setBuscarColaborador(evento.target.value); setUsuarioId(''); setComboAbierto(true) }} onKeyDown={(evento) => { if (evento.key === 'Escape') { evento.stopPropagation(); setComboAbierto(false) } else if (evento.key === 'Enter' && comboAbierto && candidatosVisibles[0]) { evento.preventDefault(); setUsuarioId(String(candidatosVisibles[0].id)); setComboAbierto(false); setBuscarColaborador('') } }} placeholder="Buscar por nombre, área, cargo o trainee…" /><button type="button" aria-label="Mostrar colaboradores" onClick={() => { setComboAbierto((valor) => !valor); setBuscarColaborador('') }}><ChevronDown size={18} /></button></div>
+        {comboAbierto && <div id="opciones-colaboradores-servicio" role="listbox" className={styles.colaboradorOpciones}>{candidatosVisibles.length ? candidatosVisibles.map((persona) => <button type="button" role="option" aria-selected={usuarioId === String(persona.id)} key={persona.id} onClick={() => { setUsuarioId(String(persona.id)); setComboAbierto(false); setBuscarColaborador('') }}><strong>{persona.nombre}</strong><small>{[persona.area, persona.cargo, persona.esTrainee ? 'Trainee' : null].filter(Boolean).join(' · ')}</small></button>) : <p>No se encontraron colaboradores.</p>}</div>}
+      </div></div>
+      <label className={styles.asignacionCampo}>Horas a desempeñar<input required type="number" min="0.01" max={disponibles || undefined} step="0.01" value={horasNuevas} onChange={(evento) => setHorasNuevas(evento.target.value)} placeholder="Ej. 8" /></label>
+      <p className={styles.asignacionDisponibles}>{servicioElegido ? `${horas(disponibles)} disponibles en esta bolsa` : 'Elige un servicio para ver sus horas disponibles.'}</p>
+      {errorAsignacion && <p role="alert" className="text-sm text-rose-300">{errorAsignacion}</p>}
     </div>
-    <label className="grid gap-1 text-xs font-medium">Horas a desempeñar
-      <input required type="number" min="0.01" max={disponibles || undefined} step="0.01" value={horasNuevas} onChange={(evento) => setHorasNuevas(evento.target.value)} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2" />
-    </label>
-    <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
-      <span className="text-xs text-muted-foreground">{servicioElegido ? `${horas(disponibles)} disponibles en esta bolsa` : 'Elige un servicio para ver sus horas disponibles.'}</span>
-      <button type="submit" disabled={guardandoAsignacion || disponibles <= 0 || !candidatos.length} className={`${BOTON} ml-auto disabled:opacity-50`}>{guardandoAsignacion ? 'Guardando...' : 'Asignar participante'}</button>
-    </div>
-    {errorAsignacion && <p role="alert" className="text-xs text-rose-300 sm:col-span-3">{errorAsignacion}</p>}
-  </form>
+    <footer className={styles.asignacionFooter}><button type="button" onClick={cerrarAsignacion}>Cancelar</button><button type="submit" disabled={guardandoAsignacion || !servicioElegido || !usuarioId || disponibles <= 0 || !candidatos.length}>{guardandoAsignacion ? 'Guardando…' : 'Asignar colaborador'}</button></footer>
+  </form></div>, document.body)
 
   if (vistaMovil) {
     const integrantes = new Set(servicios.flatMap((servicio) =>
@@ -1446,7 +1452,7 @@ function PanelServicios({ datos, vistaMovil, onActualizado }: { datos: Gestion; 
           <div><UsersRound size={18} /><dt>Integrantes</dt><dd>{integrantes}</dd></div>
           <div><Clock size={18} /><dt>Horas propuestas</dt><dd>{horas(datos.indicadores.horasPropuestas)}</dd></div>
         </dl>
-        {datos.permisos.puedeGestionar && datos.presupuestoVigente && <button type="button" onClick={abrirAsignacion} className="m-3 rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-300">{mostrarAsignacion ? 'Cerrar' : '+ Añadir participante'}</button>}
+        {datos.permisos.puedeGestionar && datos.presupuestoVigente && <button type="button" onClick={abrirAsignacion} className="m-3 rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-300">+ Añadir participante</button>}
         {formularioAsignacion}
       </section>
       {!servicios.length && <p className="text-sm text-muted-foreground">Este presupuesto no contiene bolsas individuales.</p>}
@@ -1508,7 +1514,7 @@ function PanelServicios({ datos, vistaMovil, onActualizado }: { datos: Gestion; 
             <p className="text-[10px] text-[#9aa2b8]">{servicios.length} {servicios.length === 1 ? 'bolsa' : 'bolsas'} · integrantes, horas distribuidas y consumo</p>
           </div>
         </div>
-        {datos.permisos.puedeGestionar && datos.presupuestoVigente && <button type="button" onClick={abrirAsignacion} className="rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-300 hover:bg-violet-500/10">{mostrarAsignacion ? 'Cerrar' : '+ Añadir participante'}</button>}
+        {datos.permisos.puedeGestionar && datos.presupuestoVigente && <button type="button" onClick={abrirAsignacion} className="rounded-lg border border-violet-500/40 px-3 py-2 text-xs font-semibold text-violet-300 hover:bg-violet-500/10">+ Añadir participante</button>}
       </div>
       {formularioAsignacion}
       {/* Todo el detalle relevante se muestra sin clics adicionales. */}

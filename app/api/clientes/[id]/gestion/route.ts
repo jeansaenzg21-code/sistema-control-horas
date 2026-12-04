@@ -20,10 +20,17 @@ export async function GET(request: Request, ctx: Contexto) {
     const acceso = await resolverAccesoCliente(request, Number(id))
     if (!acceso.ok) return acceso.response
 
+    const presupuestoParametro = new URL(request.url).searchParams.get('presupuesto_id')
+    const presupuestoId = presupuestoParametro === null ? null : Number(presupuestoParametro)
+    if (presupuestoParametro !== null && (!Number.isInteger(presupuestoId) || presupuestoId! <= 0)) {
+      return NextResponse.json({ error: 'Presupuesto no válido.' }, { status: 400 })
+    }
+
     const gestion = await obtenerGestionCliente(
       acceso.cliente,
       acceso.puedeGestionar,
-      acceso.motivo
+      acceso.motivo,
+      presupuestoId
     )
     return NextResponse.json(gestion)
   } catch (error) {

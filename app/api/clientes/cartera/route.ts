@@ -73,6 +73,7 @@ type ClienteCartera = {
   servicios: string[]
   /** Bolsas reales, aunque `servicios` venga sin nombres repetidos. */
   serviciosConteo: number
+  presupuestosConteo: number
   estado: 'EN_CURSO' | 'EN_RIESGO' | 'PENDIENTE' | 'SIN_PRESUPUESTO'
   ultimaActividad: string | null
   /**
@@ -326,6 +327,7 @@ export async function GET(request: Request) {
         servicios,
         /** Cuántas bolsas hay en realidad, aunque `servicios` venga sin repetir. */
         serviciosConteo: nombres.length,
+        presupuestosConteo: Number(f.presupuesto_versiones ?? 0),
         estado,
         ultimaActividad: f.ultima_actividad ? String(f.ultima_actividad).slice(0, 16) : null,
         horasContratadasCampo: n(f.horas_contratadas),

@@ -1,6 +1,7 @@
 import type { RowDataPacket } from 'mysql2'
 
 import pool from '@/lib/db'
+import { tieneColumnasTrainee } from '@/lib/trainees-esquema'
 import { listarCronogramaCliente, leerConfiguracionCronograma, type ConfiguracionCronograma, type TareaCronograma } from './cronograma-cliente'
 
 /**
@@ -90,6 +91,7 @@ export type Candidato = {
   cargo: string | null
   area_id: number | null
   area: string | null
+  esTrainee: boolean
   /** Si ya tiene horas asignadas en este cliente. */
   yaAsignado: boolean
 }
@@ -231,7 +233,8 @@ const HORAS_ACTIVIDAD = `GREATEST(0, TIMESTAMPDIFF(SECOND, a.inicio, a.fin) -
 export async function obtenerGestionCliente(
   cliente: FilaCliente,
   puedeGestionar: boolean,
-  motivoPermiso: string
+  motivoPermiso: string,
+  presupuestoSeleccionadoId: number | null = null
 ): Promise<GestionCliente> {
   const clienteId = cliente.id
 
@@ -285,7 +288,10 @@ export async function obtenerGestionCliente(
     horasComplementariasSinConfirmar: n(p.horas_complementarias_sin_confirmar),
     asignacionesSinConfirmar: Number(p.asignaciones_sin_confirmar),
   }))
-  const vigente = presupuestos[0]?.id ?? null
+  if (presupuestoSeleccionadoId !== null && !presupuestos.some((p) => p.id === presupuestoSeleccionadoId)) {
+    throw new Error('El presupuesto no pertenece a este cliente.')
+  }
+  const vigente = presupuestoSeleccionadoId ?? presupuestos[0]?.id ?? null
   // Solo la versión vigente alimenta la ficha del cliente. Antes se usaban todos
   // los presupuestos del cliente y, cuando existía un v1 aprobado y un v2 en
   // revisión, se pintaban los servicios y el cronograma de ambos: los mismos
@@ -354,18 +360,20 @@ export async function obtenerGestionCliente(
                 COALESCE((SELECT SUM(pa.horas) FROM presupuesto_asignaciones pa
                            JOIN presupuesto_servicios ps ON ps.id = pa.servicio_id
                            JOIN presupuestos p ON p.id = ps.presupuesto_id
-                          WHERE p.cliente_id = ? AND pa.usuario_id = u.id
+                          WHERE p.cliente_id = ? ${presupuestoSeleccionadoId === null ? '' : 'AND p.id = ?'} AND pa.usuario_id = u.id
                             AND pa.estado = 'CONFIRMADA' AND ps.activo = TRUE
                             AND ps.origen <> 'CONSOLIDADO'), 0) AS horas_bolsa,
                 COALESCE((SELECT SUM(GREATEST(0, TIMESTAMPDIFF(SECOND, a.inicio, COALESCE(a.fin, NOW())) -
                            COALESCE((SELECT SUM(TIMESTAMPDIFF(SECOND, pa.inicio, COALESCE(pa.fin, NOW())))
                                        FROM pausas pa WHERE pa.actividad_id = a.id), 0)))
                              FROM actividades a WHERE a.cliente_id = ? AND a.usuario_id = u.id
+                               ${presupuestoSeleccionadoId === null ? '' : 'AND a.presupuesto_servicio_id IN (SELECT ps.id FROM presupuesto_servicios ps WHERE ps.presupuesto_id = ?)'}
                                AND (a.estado IN ('EN_CURSO','PAUSADA') OR
                                     (a.fin IS NOT NULL AND a.estado IN ('PENDIENTE_APROBACION','APROBADA')))), 0) / 3600 AS horas_registradas
             FROM usuarios u LEFT JOIN areas a ON a.id = u.area_id
            WHERE u.id IN (${usuarioIds.map(() => '?').join(',')})`,
-        [clienteId, clienteId, ...usuarioIds]
+        [clienteId, ...(presupuestoSeleccionadoId === null ? [] : [presupuestoSeleccionadoId]),
+          clienteId, ...(presupuestoSeleccionadoId === null ? [] : [presupuestoSeleccionadoId]), ...usuarioIds]
       )
       equipoOutsourcing.push(...personal.map((persona) => ({
         usuarioId: Number(persona.id),
@@ -394,6 +402,7 @@ export async function obtenerGestionCliente(
   // que devolver, así que se quedan en null y sus listas salen vacías: es el
   // mismo resultado que saltárselas. El cronograma y los candidatos van siempre
   // porque solo dependen del cliente y de su área.
+  const admiteTrainees = await tieneColumnasTrainee()
   const [serviciosRes, consumoRes, equipoRes, registroRes, detalleRes, sinResolverRes, planRes, cronogramaRes, candidatosRes] =
     await Promise.all([
       tienePresupuestos
@@ -453,7 +462,7 @@ export async function obtenerGestionCliente(
                         AND aa.usuario_id = a.usuario_id AND aa.estado = 'CONFIRMADA'
                         AND aa.categoria IS NOT NULL AND aa.categoria <> '') AS categoria,
                     SUM(a.horas) AS asignado,
-                    EXISTS(SELECT 1 FROM actividades act WHERE act.cliente_id = ? AND act.usuario_id = a.usuario_id) AS tiene_registros
+                    EXISTS(SELECT 1 FROM actividades act JOIN presupuesto_servicios act_s ON act_s.id = act.presupuesto_servicio_id WHERE act.cliente_id = ? AND act.usuario_id = a.usuario_id AND act_s.presupuesto_id IN (${marcas})) AS tiene_registros
                FROM presupuesto_asignaciones a
                JOIN presupuesto_servicios s ON s.id = a.servicio_id
                JOIN usuarios u ON u.id = a.usuario_id
@@ -463,7 +472,7 @@ export async function obtenerGestionCliente(
                 AND s.origen <> 'CONSOLIDADO'
               GROUP BY a.usuario_id, u.nombre, u.cargo, u.area_id, ar.nombre
               ORDER BY SUM(a.horas) DESC`,
-            [...ids, clienteId, ...ids]
+            [...ids, clienteId, ...ids, ...ids]
           )
         : null,
       // Consumo por persona,同样 solo contra horas imputadas a una bolsa.
@@ -475,11 +484,13 @@ export async function obtenerGestionCliente(
                     COALESCE(SUM(${HORAS_ACTIVIDAD}), 0) / 3600 AS registrado,
                     COALESCE(SUM(CASE WHEN a.estado = 'APROBADA' THEN ${HORAS_ACTIVIDAD} ELSE 0 END), 0) / 3600 AS aprobado,
                     COALESCE(SUM(CASE WHEN a.estado = 'PENDIENTE_APROBACION' THEN ${HORAS_ACTIVIDAD} ELSE 0 END), 0) / 3600 AS pendiente
-               FROM actividades a
+              FROM actividades a
+              JOIN presupuesto_servicios ps ON ps.id = a.presupuesto_servicio_id
               WHERE a.cliente_id = ? AND a.fin IS NOT NULL
                 AND a.estado IN ('PENDIENTE_APROBACION','APROBADA')
+                AND ps.presupuesto_id IN (${marcas})
               GROUP BY a.usuario_id`,
-            [clienteId]
+            [clienteId, ...ids]
           )
         : null,
       // Detalle por servicio, para el desplegable de cada persona.
@@ -545,9 +556,10 @@ export async function obtenerGestionCliente(
       // Personal activo de todas las áreas de la empresa, para que el jefe
       // pueda asignar asistentes que pertenezcan a otra división.
       pool.query<
-        (RowDataPacket & { id: number; nombre: string; cargo: string | null; area_id: number; area: string | null })[]
+        (RowDataPacket & { id: number; nombre: string; cargo: string | null; area_id: number; area: string | null; es_trainee: number })[]
       >(
-        `SELECT u.id, u.nombre, u.cargo, u.area_id, a.nombre AS area
+        `SELECT u.id, u.nombre, u.cargo, u.area_id, a.nombre AS area,
+                ${admiteTrainees ? '(u.trainee_inicio IS NOT NULL)' : '0'} AS es_trainee
            FROM usuarios u
            JOIN areas a ON a.id = u.area_id
            JOIN areas area_cliente ON area_cliente.id = ? AND area_cliente.empresa_id = a.empresa_id
@@ -670,6 +682,7 @@ export async function obtenerGestionCliente(
     cargo: u.cargo,
     area_id: Number(u.area_id),
     area: u.area,
+    esTrainee: Boolean(Number(u.es_trainee)),
     yaAsignado: yaAsignados.has(u.id),
   }))
 
@@ -740,7 +753,9 @@ export async function obtenerGestionCliente(
     sinResolver,
     desviaciones,
     planificacion,
-    cronograma: cronogramaRes,
+    cronograma: presupuestoSeleccionadoId === null
+      ? cronogramaRes
+      : cronogramaRes.filter((tarea) => tarea.servicioId !== null && servicios.some((servicio) => servicio.id === tarea.servicioId)),
     cronogramaConfig: await leerConfiguracionCronograma(clienteId),
     candidatos,
     permisos: { puedeGestionar, motivo: motivoPermiso },

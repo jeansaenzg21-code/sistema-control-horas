@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp, Plus, Power, Search, Settings, Trash2, Upload, UserRound, Users } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Plus, Power, Search, Settings, Trash2, Upload, UserRound, Users } from 'lucide-react'
 import { useAreas, type Area } from '@/lib/areas-context'
 import { useAuth } from '@/lib/auth-context'
 import { SettingsUsers } from './settings-users'
@@ -243,47 +243,43 @@ export function SettingsAreas() {
             </div>
           </div>
 
-          <div className="mt-4 rounded-xl border border-border bg-muted/20 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <UserRound size={16} className="text-[#c4b5fd]" />
-                  <label htmlFor={`buscar-jefe-${area.id}`} className="text-sm font-medium text-foreground">Jefe de área</label>
-                </div>
-                <p className="mt-1 truncate text-xs text-muted-foreground">
-                  {area.jefe_nombre ? `Actualmente: ${area.jefe_nombre}` : 'Aún no hay un jefe asignado.'}
-                </p>
+          <div className="mt-4 rounded-xl border border-border bg-muted/20 p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <span className="grid h-9 w-9 place-items-center rounded-lg bg-violet-500/15 text-violet-300"><UserRound size={18} /></span>
+              <div>
+                <h4 className="text-sm font-semibold text-foreground">Jefe de área</h4>
+                <p className="text-xs text-muted-foreground">Solo colaboradores activos de {area.nombre}</p>
               </div>
+            </div>
+            <div className="relative max-w-xl">
               <button
                 type="button"
-                onClick={() => setJefeAbierto((abierto) => !abierto)}
+                onClick={() => { setJefeAbierto((abierto) => !abierto); setBusquedaJefe('') }}
                 aria-expanded={jefeAbierto}
                 aria-controls={`selector-jefe-${area.id}`}
-                className="flex flex-none items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                className={`flex w-full items-center gap-3 rounded-xl border bg-background px-3 py-2.5 text-left transition-colors hover:border-violet-500/60 focus:outline-none focus:ring-2 focus:ring-violet-500/30 ${jefeAbierto ? 'border-violet-500/70' : 'border-border'}`}
               >
-                {jefeAbierto ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                {jefeAbierto ? 'Cerrar' : area.jefe_nombre ? 'Cambiar jefe' : 'Seleccionar jefe'}
+                <span className="grid h-10 w-10 flex-none place-items-center rounded-lg bg-violet-500/15 text-xs font-bold text-violet-200">{jefeSeleccionadoActual ? iniciales(jefeSeleccionadoActual.nombre) : <UserRound size={18} />}</span>
+                <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-foreground">{jefeSeleccionadoActual?.nombre ?? 'Sin jefe asignado'}</span><span className="block truncate text-xs text-muted-foreground">{jefeSeleccionadoActual?.cargo || (jefeSeleccionadoActual ? `@${jefeSeleccionadoActual.usuario}` : 'Selecciona una persona de esta división')}</span></span>
+                <ChevronDown size={17} className={`flex-none text-muted-foreground transition-transform ${jefeAbierto ? 'rotate-180' : ''}`} />
               </button>
-            </div>
 
-            {jefeAbierto && (
-              <>
-            <div id={`selector-jefe-${area.id}`} className="relative mt-3">
-              <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input
-                id={`buscar-jefe-${area.id}`}
-                type="search"
-                value={busquedaJefe}
-                onChange={(e) => setBusquedaJefe(e.target.value)}
-                placeholder="Buscar por nombre o usuario..."
-                className="w-full rounded-lg border border-border bg-background py-2.5 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50"
-              />
-            </div>
-
-            <div className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-lg border border-border bg-background p-1">
+            {jefeAbierto && <div id={`selector-jefe-${area.id}`} className="absolute left-0 right-0 top-full z-20 mt-2 overflow-hidden rounded-xl border border-violet-500/30 bg-card p-2 shadow-2xl shadow-black/50">
+              <div className="relative mb-2">
+                <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  id={`buscar-jefe-${area.id}`}
+                  type="search"
+                  value={busquedaJefe}
+                  onChange={(e) => setBusquedaJefe(e.target.value)}
+                  placeholder="Buscar en esta división..."
+                  className="w-full rounded-lg border border-border bg-background py-2.5 pl-9 pr-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+                />
+              </div>
+              <div className="max-h-60 space-y-1 overflow-y-auto">
               <button
                 type="button"
-                onClick={() => setJefeSeleccionado(null)}
+                onClick={() => { setJefeSeleccionado(null); setJefeAbierto(false) }}
                 aria-pressed={jefeSeleccionado === null}
                 className={`flex w-full items-center gap-3 rounded-md p-2 text-left transition-colors ${
                   jefeSeleccionado === null ? 'bg-[#7c3aed]/10' : 'hover:bg-muted'
@@ -305,7 +301,7 @@ export function SettingsAreas() {
                   <button
                     key={u.id}
                     type="button"
-                    onClick={() => setJefeSeleccionado(u.id)}
+                    onClick={() => { setJefeSeleccionado(u.id); setJefeAbierto(false) }}
                     aria-pressed={seleccionado}
                     className={`flex w-full items-center gap-3 rounded-md p-2 text-left transition-colors ${
                       seleccionado ? 'bg-[#7c3aed]/10' : 'hover:bg-muted'
@@ -324,8 +320,10 @@ export function SettingsAreas() {
                   </button>
                 )
               }) : (
-                <p className="px-3 py-4 text-center text-xs text-muted-foreground">No hay usuarios activos en esta división.</p>
+                <p className="px-3 py-4 text-center text-xs text-muted-foreground">{busquedaJefe ? 'No se encontraron personas en esta división.' : 'No hay colaboradores activos en esta división.'}</p>
               )}
+              </div>
+            </div>}
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -358,8 +356,6 @@ export function SettingsAreas() {
             </div>
             {errorJefe && <p className="mt-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">{errorJefe}</p>}
             {exitoJefe && !errorJefe && <p className="mt-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-400">{exitoJefe}</p>}
-              </>
-            )}
           </div>
 
            <div className="mt-4 flex gap-2">

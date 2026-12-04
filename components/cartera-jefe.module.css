@@ -98,6 +98,10 @@
 
 .carteraMovil { display: none; }
 
+@media (min-width: 768px) {
+  [data-cartera-jefe] > .layout { display: none; }
+}
+
 @media (max-width: 767px) {
   [data-cartera-jefe] .carteraEscritorio,
   [data-cartera-jefe] .aside > .panel:has(.distribution) { display: none; }

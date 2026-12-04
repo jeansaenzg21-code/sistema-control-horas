@@ -158,3 +158,43 @@
   .consolidadosMoviles li { display: flex; justify-content: space-between; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--border); font-size: 12px; }
   .consolidadosMoviles strong { white-space: nowrap; }
 }
+.asignacionOverlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: #03020abf; backdrop-filter: blur(5px); animation: asignacionFondo .22s ease-out both; }
+.asignacionModal { width: min(100%, 520px); max-height: min(760px, calc(100dvh - 40px)); display: flex; flex-direction: column; border: 1px solid #514367; border-radius: 20px; background: #15121e; box-shadow: 0 24px 80px #000b; color: #f5f2fb; animation: asignacionEntrada .32s cubic-bezier(.2,.8,.2,1) both; }
+.asignacionHeader { display: flex; align-items: center; gap: 12px; padding: 21px 23px 18px; border-bottom: 1px solid #343040; }
+.asignacionIcono { display: grid; place-items: center; width: 42px; height: 42px; flex: none; border-radius: 12px; background: #8c39cf33; color: #d591fa; }
+.asignacionHeader > span:nth-child(2) { min-width: 0; flex: 1; }
+.asignacionHeader h2 { font-size: 18px; font-weight: 700; }
+.asignacionHeader p { margin-top: 3px; color: #b2adc1; font-size: 12px; }
+.asignacionHeader button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: #b2adc1; }
+.asignacionHeader button:hover { background: #2b2638; color: white; }
+.asignacionContenido { display: grid; gap: 17px; min-height: 0; overflow: visible; padding: 22px 23px; }
+.asignacionCampo { display: grid; gap: 8px; min-width: 0; font-size: 13px; font-weight: 650; }
+.asignacionCampo input, .asignacionCampo select { width: 100%; min-height: 46px; min-width: 0; padding: 0 13px; border: 1px solid #494354; border-radius: 10px; outline: none; background: #0d0b12; color: #f5f2fb; font-size: 14px; font-weight: 400; }
+.asignacionCampo input:focus, .asignacionCampo select:focus { border-color: #b45de9; box-shadow: 0 0 0 3px #a347d028; }
+.servicioAutomatico { display: grid; gap: 5px; padding: 12px 14px; border: 1px solid #624079; border-radius: 11px; background: #8b37c41b; }
+.servicioAutomatico span { color: #c9b1d9; font-size: 11px; }
+.servicioAutomatico strong { font-size: 14px; }
+.servicioAutomatico small { color: #a99fb6; font-size: 11px; }
+.colaboradorCombo { position: relative; }
+.colaboradorEntrada { display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px; border: 1px solid #494354; border-radius: 10px; background: #0d0b12; color: #b7afc4; }
+.colaboradorEntrada:focus-within { border-color: #b45de9; box-shadow: 0 0 0 3px #a347d028; }
+.colaboradorEntrada input { flex: 1; min-height: 42px; padding: 0; border: 0; box-shadow: none !important; }
+.colaboradorEntrada button { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 6px; }
+.colaboradorEntrada button:hover { background: #292333; }
+.colaboradorOpciones { position: absolute; top: calc(100% + 5px); z-index: 2; width: 100%; max-height: 220px; overflow-y: auto; padding: 5px; border: 1px solid #514367; border-radius: 11px; background: #201b2b; box-shadow: 0 16px 32px #0009; animation: asignacionLista .18s ease-out both; }
+.colaboradorOpciones button { display: block; width: 100%; padding: 9px 10px; border-radius: 7px; text-align: left; }
+.colaboradorOpciones button:hover, .colaboradorOpciones button[aria-selected="true"] { background: #873cc047; }
+.colaboradorOpciones strong, .colaboradorOpciones small { display: block; }
+.colaboradorOpciones strong { font-size: 13px; }
+.colaboradorOpciones small { margin-top: 3px; color: #aca5b9; font-size: 11px; }
+.colaboradorOpciones p { padding: 12px; color: #aca5b9; font-size: 12px; }
+.asignacionDisponibles { margin-top: -9px; color: #aca5b9; font-size: 12px; }
+.asignacionFooter { display: flex; justify-content: flex-end; gap: 9px; padding: 17px 23px; border-top: 1px solid #343040; }
+.asignacionFooter button { min-height: 39px; padding: 0 14px; border: 1px solid #494354; border-radius: 9px; font-size: 13px; font-weight: 650; }
+.asignacionFooter button:last-child { border-color: #a044df; background: #8b29cb; color: white; }
+.asignacionFooter button:disabled { cursor: not-allowed; opacity: .45; }
+@keyframes asignacionFondo { from { opacity: 0; backdrop-filter: blur(0); } to { opacity: 1; backdrop-filter: blur(5px); } }
+@keyframes asignacionEntrada { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes asignacionLista { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .asignacionOverlay, .asignacionModal, .colaboradorOpciones { animation: none; } }
+@media (max-width: 767px) { .asignacionOverlay { padding: 12px; } .asignacionModal { max-height: calc(100dvh - 24px); overflow-y: auto; } .asignacionHeader, .asignacionContenido, .asignacionFooter { padding-inline: 16px; } .colaboradorOpciones { position: relative; top: 4px; } }
