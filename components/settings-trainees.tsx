@@ -32,7 +32,7 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
   }, [areaId])
 
   useEffect(() => {
-    if (usuario?.rol !== 'admin') return
+    if (usuario?.rol !== 'admin' && usuario?.rol !== 'jefe_area') return
     const controlador = new AbortController()
     void cargar(controlador.signal)
     return () => controlador.abort()
@@ -47,7 +47,7 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
     else if (!abierto && modal.open) modal.close()
   }, [abierto])
 
-  if (usuario?.rol !== 'admin') return null
+  if (usuario?.rol !== 'admin' && usuario?.rol !== 'jefe_area') return null
 
   async function enviar(body: Record<string, unknown>, confirmacion: string) {
     if (guardando) return
@@ -128,10 +128,10 @@ export function SettingsTrainees({ areaId }: { areaId: number }) {
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={boton} disabled={guardando} onClick={() => { setError(''); setEdicion({ modo: 'editar', trainee: fila }) }}>Editar</button>
-            {Boolean(fila.activo) && Boolean(fila.sugerir_conversion) && <button type="button" className={boton} disabled={guardando} onClick={() => { setError(''); setEdicion({ modo: 'convertir', trainee: fila }) }}>Convertir a practicante</button>}
-            <button type="button" className={boton + ' text-destructive'} disabled={guardando} onClick={() => {
+            {usuario?.rol === 'admin' && Boolean(fila.activo) && Boolean(fila.sugerir_conversion) && <button type="button" className={boton} disabled={guardando} onClick={() => { setError(''); setEdicion({ modo: 'convertir', trainee: fila }) }}>Convertir a practicante</button>}
+            {usuario?.rol === 'admin' && <button type="button" className={boton + ' text-destructive'} disabled={guardando} onClick={() => {
               if (window.confirm('¿Eliminar definitivamente esta cuenta trainee? Se borrarán sus datos y registros; esta acción no se puede deshacer.')) void enviar({ accion: 'eliminar', usuario_id: fila.id }, 'Cuenta trainee eliminada.')
-            }}>Eliminar</button>
+            }}>Eliminar</button>}
           </div>
         </li>)}</ul>}
   </section>

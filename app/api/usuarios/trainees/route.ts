@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server'
 import type { RowDataPacket, ResultSetHeader } from 'mysql2/promise'
 import pool from '@/lib/db'
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
-import { esAdministrador } from '@/lib/permisos'
+import { esAdministrador, esJefeDeArea } from '@/lib/permisos'
 import { hashearPassword, validarPassword } from '@/lib/validacion-password'
 import { eliminarUsuarioCompleto } from '@/lib/eliminacion-registros'
 
@@ -13,7 +13,7 @@ const error = (mensaje: string, status: number) => NextResponse.json({ error: me
 
 async function contexto(request: Request) {
   const usuario = await getUserFromRequest(request)
-  if (!usuario || !esAdministrador(usuario)) return null
+  if (!usuario || (!esAdministrador(usuario) && !esJefeDeArea(usuario))) return null
   const { activa } = await getEmpresaContext(usuario)
   return activa ? { usuario, empresaId: activa.id } : null
 }
@@ -24,6 +24,7 @@ export async function GET(request: Request) {
   if (!(await tieneColumnasTrainee())) return error('Trainees aún no está habilitado en esta base. Falta aplicar la migración 001-trainees.sql.', 503)
   const areaId = Number(new URL(request.url).searchParams.get('area_id'))
   if (!Number.isInteger(areaId) || areaId <= 0) return error('División inválida.', 400)
+  if (esJefeDeArea(acceso.usuario) && acceso.usuario.area_id !== areaId) return error('Solo puedes ver trainees de tu división.', 403)
   const [filas] = await pool.query<RowDataPacket[]>(
     `SELECT u.id, u.nombre, u.usuario, u.correo, u.activo, DATE_FORMAT(u.trainee_inicio, '%Y-%m-%d') AS inicio,
             DATE_FORMAT(u.trainee_vence, '%Y-%m-%d') AS vencimiento,
@@ -47,7 +48,9 @@ export async function POST(request: Request) {
   const areaId = Number(cuerpo.area_id)
   const usuarioId = Number(cuerpo.usuario_id)
   if (!Number.isInteger(areaId) || areaId <= 0) return error('División inválida.', 400)
+  if (esJefeDeArea(acceso.usuario) && acceso.usuario.area_id !== areaId) return error('Solo puedes gestionar trainees de tu división.', 403)
   if (accion !== 'alta' && accion !== 'editar' && accion !== 'convertir' && accion !== 'eliminar') return error('Acción inválida.', 400)
+  if ((accion === 'convertir' || accion === 'eliminar') && !esAdministrador(acceso.usuario)) return error('Esta acción requiere un administrador.', 403)
   if (accion !== 'alta' && (!Number.isInteger(usuarioId) || usuarioId <= 0)) return error('Cuenta inválida.', 400)
 
   const texto = (valor: unknown) => typeof valor === 'string' ? valor.trim() : ''

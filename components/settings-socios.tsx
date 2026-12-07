@@ -11,7 +11,7 @@
 //   - "Revocar" devuelve a `personal`, no borra nada. Un socio pasa a ver solo sus
 //     propias horas, que es lo que tenía antes de darle el rol.
 
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Eye, Pencil, Plus } from 'lucide-react'
 import { useAuth, type Usuario } from '@/lib/auth-context'
 import { useAreas } from '@/lib/areas-context'
@@ -24,6 +24,7 @@ interface FormularioSocio {
   cargo: string
   password: string
   area_id: string
+  area_secundaria_id: string
 }
 
 export function SettingsSocios() {
@@ -34,17 +35,34 @@ export function SettingsSocios() {
   const [editandoId, setEditandoId] = useState<number | null>(null)
   const formularioRef = useRef<HTMLFormElement>(null)
   const [formulario, setFormulario] = useState<FormularioSocio>({
-    nombre: '', correo: '', usuario: '', cargo: '', password: '', area_id: '',
+    nombre: '', correo: '', usuario: '', cargo: '', password: '', area_id: '', area_secundaria_id: '',
   })
   const [error, setError] = useState('')
+  const [areasSecundarias, setAreasSecundarias] = useState<Record<number, number>>({})
   const [confirmar, setConfirmar] = useState<{ usuarioExistente: { id: number; nombre: string } } | null>(null)
 
   const socios = usuarios.filter((u) => u.rol === 'socio')
   const inputClase = 'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50'
   const divisiones = areas.filter((a) => a.activo || a.id === Number(formulario.area_id))
+  const cargarAreasSecundarias = useCallback(async () => {
+    if (actual?.rol !== 'admin') return
+    const res = await fetch('/api/socios/areas', opcionesApi())
+    const datos = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(datos.error || 'No se pudieron cargar las áreas de los socios.')
+    setAreasSecundarias(Object.fromEntries((datos as Array<{ usuario_id: number; area_id: number }>).map((fila) => [fila.usuario_id, fila.area_id])))
+  }, [actual?.rol])
+
+  useEffect(() => { void cargarAreasSecundarias().catch((fallo) => setError(fallo instanceof Error ? fallo.message : 'No se pudieron cargar las áreas de socios.')) }, [cargarAreasSecundarias])
+
+  const guardarAreaSecundaria = async (usuarioId: number) => {
+    const res = await fetch('/api/socios/areas', opcionesApi({ method: 'PUT', body: { usuario_id: usuarioId, area_secundaria_id: formulario.area_secundaria_id ? Number(formulario.area_secundaria_id) : null } }))
+    const datos = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(datos.error || 'No se pudo guardar la segunda división.')
+    await cargarAreasSecundarias()
+  }
 
   const limpiarFormulario = () => {
-    setFormulario({ nombre: '', correo: '', usuario: '', cargo: '', password: '', area_id: '' })
+    setFormulario({ nombre: '', correo: '', usuario: '', cargo: '', password: '', area_id: '', area_secundaria_id: '' })
     setEditandoId(null)
     setError('')
     setConfirmar(null)
@@ -59,6 +77,7 @@ export function SettingsSocios() {
       cargo: socio.cargo || '',
       password: '',
       area_id: socio.area_id == null ? '' : String(socio.area_id),
+      area_secundaria_id: areasSecundarias[socio.id] == null ? '' : String(areasSecundarias[socio.id]),
     })
     setConfirmar(null)
     setError('')
@@ -76,18 +95,21 @@ export function SettingsSocios() {
     try {
       const res = await fetch(`/api/usuarios/${userId}`, opcionesApi({
         method: 'PUT',
-        body: { rol: 'socio' },
+        body: { rol: 'socio', area_id: Number(formulario.area_id) },
       }))
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         setError(data.error || 'No se pudo convertir en socio.')
         return
       }
+      setEditandoId(userId)
+      setConfirmar(null)
       await cargarUsuarios()
+      await guardarAreaSecundaria(userId)
       setFormularioAbierto(false)
       limpiarFormulario()
-    } catch {
-      setError('No se pudo conectar al servidor.')
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo conectar al servidor.')
     } finally {
       setCargando(null)
     }
@@ -98,6 +120,9 @@ export function SettingsSocios() {
     setCargando(userId)
     setError('')
     try {
+      const resAreas = await fetch('/api/socios/areas', opcionesApi({ method: 'PUT', body: { usuario_id: userId, area_secundaria_id: null } }))
+      const datosAreas = await resAreas.json().catch(() => ({}))
+      if (!resAreas.ok) throw new Error(datosAreas.error || 'No se pudo quitar la segunda división.')
       const res = await fetch(`/api/usuarios/${userId}`, opcionesApi({
         method: 'PUT',
         // Vuelve a colaborador: recupera el acceso normal a sus propias horas.
@@ -109,8 +134,9 @@ export function SettingsSocios() {
         return
       }
       await cargarUsuarios()
-    } catch {
-      setError('No se pudo conectar al servidor.')
+      await cargarAreasSecundarias()
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo conectar al servidor.')
     } finally {
       setCargando(null)
     }
@@ -130,6 +156,10 @@ export function SettingsSocios() {
     }
     if (!formulario.area_id) {
       setError('Selecciona la división del socio.')
+      return
+    }
+    if (formulario.area_secundaria_id && formulario.area_secundaria_id === formulario.area_id) {
+      setError('La segunda división debe ser distinta de la principal.')
       return
     }
 
@@ -176,11 +206,12 @@ export function SettingsSocios() {
         setError(data.error || 'No se pudo actualizar al socio.')
         return
       }
+      await guardarAreaSecundaria(id)
       await cargarUsuarios()
       setFormularioAbierto(false)
       limpiarFormulario()
-    } catch {
-      setError('No se pudo conectar al servidor.')
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo conectar al servidor.')
     } finally {
       setCargando(null)
     }
@@ -206,11 +237,15 @@ export function SettingsSocios() {
         setError(data.error || 'No se pudo crear el usuario.')
         return
       }
+      const nuevoId = Number(data.usuario?.id)
+      if (!nuevoId) throw new Error('No se recibió el ID del socio creado.')
+      setEditandoId(nuevoId)
+      await guardarAreaSecundaria(nuevoId)
       await cargarUsuarios()
       setFormularioAbierto(false)
       limpiarFormulario()
-    } catch {
-      setError('No se pudo conectar al servidor.')
+    } catch (fallo) {
+      setError(fallo instanceof Error ? fallo.message : 'No se pudo conectar al servidor.')
     }
   }
 
@@ -343,7 +378,7 @@ export function SettingsSocios() {
                 />
               </div>
               <div className="md:col-span-2">
-                <label className="mb-1.5 block text-sm font-medium text-foreground">División</label>
+                <label className="mb-1.5 block text-sm font-medium text-foreground">División principal</label>
                 <select
                   value={formulario.area_id}
                   onChange={(e) => manejarCambio('area_id', e.target.value)}
@@ -357,9 +392,15 @@ export function SettingsSocios() {
                   ))}
                 </select>
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  Obligatoria para el perfil de socio. No otorga permisos: el socio ve toda la empresa
-                  sea cual sea su división.
+                  Obligatoria para el perfil de socio. Las divisiones indican su pertenencia, sin ampliar sus permisos.
                 </p>
+              </div>
+              <div className="md:col-span-2">
+                <label className="mb-1.5 block text-sm font-medium text-foreground">Segunda división (opcional)</label>
+                <select value={formulario.area_secundaria_id} onChange={(e) => manejarCambio('area_secundaria_id', e.target.value)} className={inputClase} name="socio_area_secundaria">
+                  <option value="">Solo la división principal</option>
+                  {areas.filter((a) => a.id !== Number(formulario.area_id) && (a.activo || a.id === Number(formulario.area_secundaria_id))).map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+                </select>
               </div>
             </div>
 
@@ -418,7 +459,7 @@ export function SettingsSocios() {
                       )}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {u.usuario}{u.area_nombre ? ` · ${u.area_nombre}` : ''}
+                      {u.usuario}{u.area_nombre ? ` · ${u.area_nombre}` : ''}{areasSecundarias[u.id] ? ` · ${areas.find((area) => area.id === areasSecundarias[u.id])?.nombre ?? 'Segunda división'}` : ''}
                     </p>
                   </div>
                 </div>

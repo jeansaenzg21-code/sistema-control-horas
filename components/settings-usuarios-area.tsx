@@ -2,6 +2,7 @@
 
 import { useAuth } from '@/lib/auth-context'
 import { SettingsUsers } from './settings-users'
+import { SettingsTrainees } from './settings-trainees'
 
 export function SettingsUsuariosArea() {
   const { usuario } = useAuth()
@@ -15,5 +16,5 @@ export function SettingsUsuariosArea() {
     )
   }
 
-  return <SettingsUsers areaId={areaId} />
+  return <div className="space-y-4"><SettingsTrainees areaId={areaId} /><SettingsUsers areaId={areaId} /></div>
 }
