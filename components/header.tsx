@@ -2,7 +2,8 @@
 
 import { useRef, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, Bell, User, CheckCheck, ArrowRight, Settings, LogOut, ChevronDown, Menu } from 'lucide-react'
+import { ArrowLeft, Bell, User, CheckCheck, ArrowRight, Settings, LogOut, ChevronDown, Menu, ShieldCheck } from 'lucide-react'
+import { opcionesApi } from '@/lib/api-cliente'
 import { useAuth } from '@/lib/auth-context'
 import { useNotificaciones } from '@/lib/notificaciones-context'
 import { Logo } from './logo'
@@ -18,7 +19,7 @@ interface HeaderProps {
 }
 
 export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }: HeaderProps) {
-  const { usuario, logout } = useAuth()
+  const { usuario, logout, recargarContextoEmpresa, cargarUsuarios } = useAuth()
   const { notificaciones, noLeidas, marcarLeida, marcarTodasLeidas } = useNotificaciones()
   const rolVisible = usuario?.rol === 'admin' ? 'Administrador'
     : usuario?.rol === 'jefe_area' ? 'Jefe de área'
@@ -27,6 +28,8 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
           : usuario?.cargo || 'Colaborador'
   const [notifAbierto, setNotifAbierto] = useState(false)
   const [menuUsuarioAbierto, setMenuUsuarioAbierto] = useState(false)
+  const [cambiandoVista, setCambiandoVista] = useState(false)
+  const [errorVista, setErrorVista] = useState('')
   const contenedorNotifRef = useRef<HTMLDivElement>(null)
   const contenedorUsuarioRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
@@ -70,6 +73,26 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
     logout()
     router.replace('/login')
     router.refresh()
+  }
+
+  const cambiarVista = async () => {
+    if (!usuario || cambiandoVista) return
+    setCambiandoVista(true)
+    setErrorVista('')
+    try {
+      const res = await fetch('/api/auth/vista-admin', opcionesApi({ method: 'POST', body: { activa: !usuario.vista_admin_activa } }))
+      const data = await res.json().catch(() => ({})) as { error?: string }
+      if (!res.ok) throw new Error(data.error || 'No se pudo cambiar la vista.')
+      await recargarContextoEmpresa()
+      await cargarUsuarios()
+      setMenuUsuarioAbierto(false)
+      router.push('/')
+      router.refresh()
+    } catch (error) {
+      setErrorVista(error instanceof Error ? error.message : 'No se pudo cambiar la vista.')
+    } finally {
+      setCambiandoVista(false)
+    }
   }
 
   return (
@@ -199,6 +222,16 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
               </div>
 
               <div className="p-1">
+                {usuario.vista_admin_disponible && <button
+                  type="button"
+                  disabled={cambiandoVista}
+                  onClick={cambiarVista}
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-[#c4b5fd] transition-colors hover:bg-muted disabled:opacity-50"
+                >
+                  <ShieldCheck size={16} />
+                  {cambiandoVista ? 'Cambiando vista...' : usuario.vista_admin_activa ? 'Volver a mi perfil' : 'Vista administrador'}
+                </button>}
+                {errorVista && <p className="px-3 py-1 text-xs text-rose-400" role="alert">{errorVista}</p>}
                 <button
                   onClick={irAConfiguracion}
                   className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"

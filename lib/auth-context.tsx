@@ -38,6 +38,9 @@ export interface Usuario {
   created_at: string
   area_nombre?: string | null
   empresa_id: number | null
+  rol_base?: Rol
+  vista_admin_disponible?: boolean
+  vista_admin_activa?: boolean
 }
 
 interface AuthContextValue {
@@ -78,6 +81,9 @@ function normalizeUsuario(raw: Record<string, unknown>): Usuario {
     correo: String(raw.correo || ''),
     usuario: String(raw.usuario || ''),
     rol: mapRol(String(raw.rol || 'PERSONAL')),
+    rol_base: mapRol(String(raw.rol_base || raw.rol || 'PERSONAL')),
+    vista_admin_disponible: Boolean(raw.vista_admin_disponible),
+    vista_admin_activa: Boolean(raw.vista_admin_activa),
     area_id: raw.area_id == null ? null : Number(raw.area_id),
     cargo: raw.cargo == null ? null : String(raw.cargo),
     especialidad: raw.especialidad == null ? null : String(raw.especialidad),

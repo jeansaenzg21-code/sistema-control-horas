@@ -43,6 +43,9 @@ export interface SessionUser {
   activo: boolean
   es_trainee?: boolean
   empresa_id: number | null
+  rol_base?: string
+  vista_admin_disponible?: boolean
+  vista_admin_activa?: boolean
 }
 
 export interface EmpresaContext {
@@ -131,7 +134,8 @@ export async function getUserFromRequest(request: Request): Promise<SessionUser 
 
   const trainees = await tieneColumnasTrainee()
   const [rows] = await pool.query(
-    `SELECT s.usuario_id, s.empresa_id, u.nombre, u.correo, u.usuario, u.rol, u.area_id, u.cargo, u.especialidad, u.activo, ${trainees ? '(u.trainee_inicio IS NOT NULL)' : '0'} AS es_trainee
+    `SELECT s.usuario_id, s.empresa_id, s.vista_admin, u.nombre, u.correo, u.usuario, u.rol, u.area_id, u.cargo, u.especialidad, u.activo, ${trainees ? '(u.trainee_inicio IS NOT NULL)' : '0'} AS es_trainee,
+            (SELECT COUNT(*) FROM usuarios_admin_delegados d WHERE d.usuario_id = u.id) AS tiene_vista_admin
      FROM sesiones s
      INNER JOIN usuarios u ON u.id = s.usuario_id
      WHERE s.token = ? AND s.expira_en > NOW()
@@ -144,6 +148,8 @@ export async function getUserFromRequest(request: Request): Promise<SessionUser 
 
   const s = sesiones[0]
   if (!s.activo) return null
+  const vistaAdminDisponible = Number(s.tiene_vista_admin) > 0 && String(s.rol) !== 'ADMINISTRACION'
+  const vistaAdminActiva = vistaAdminDisponible && Number(s.vista_admin) === 1
 
   // Sesiones emitidas antes de deshabilitar el hub pueden seguir sin empresa
   // activa. Completarla aquí persiste la empresa predeterminada para toda la
@@ -162,7 +168,10 @@ export async function getUserFromRequest(request: Request): Promise<SessionUser 
     es_trainee: Boolean(Number(s.es_trainee)),
     correo: String(s.correo),
     usuario: String(s.usuario),
-    rol: String(s.rol),
+    rol: vistaAdminActiva ? 'ADMINISTRACION' : String(s.rol),
+    rol_base: String(s.rol),
+    vista_admin_disponible: vistaAdminDisponible,
+    vista_admin_activa: vistaAdminActiva,
     area_id: s.area_id == null ? null : Number(s.area_id),
     cargo: s.cargo == null ? null : String(s.cargo),
     especialidad: s.especialidad == null ? null : String(s.especialidad),
