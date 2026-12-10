@@ -22,7 +22,6 @@ export async function GET(request: Request) {
     if (!esAdmin(context.user)) {
       return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
     }
-
     const { searchParams } = new URL(request.url)
     const usuarioId = searchParams.get('usuario_id')
     const params: (string | number)[] = [context.empresaId]

@@ -15,6 +15,18 @@ export async function GET(request: Request) {
       if (!esAdmin(user) && context.disponibles.length === 0) {
         return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
       }
+      if (esAdmin(user)) {
+        const [empresas] = await pool.query(`
+          SELECT e.id, e.nombre, e.descripcion, e.pais, e.ciudad, e.logo, e.permite_salir_empresa,
+                 COUNT(DISTINCT u.id) AS usuarios_count
+          FROM empresa e
+          LEFT JOIN areas a ON a.empresa_id = e.id
+          LEFT JOIN usuarios u ON u.area_id = a.id AND u.activo = TRUE
+          GROUP BY e.id, e.nombre, e.descripcion, e.pais, e.ciudad, e.logo, e.permite_salir_empresa
+          ORDER BY e.nombre
+        `)
+        return NextResponse.json(empresas)
+      }
       return NextResponse.json(context.disponibles)
     }
 
@@ -96,41 +108,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Error interno del servidor.' }, { status: 500 })
   } finally {
     connection.release()
-  }
-}
-
-export async function PATCH(request: Request) {
-  try {
-    const user = await getUserFromRequest(request)
-    if (!user || !esAdmin(user)) {
-      return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
-    }
-
-    const context = await getEmpresaContext(user)
-    if (!context.activa) {
-      return NextResponse.json({ error: 'No hay una empresa activa.' }, { status: 409 })
-    }
-
-    const body = await request.json().catch(() => ({})) as { permite_salir_empresa?: unknown }
-    if (typeof body.permite_salir_empresa !== 'boolean') {
-      return NextResponse.json(
-        { error: 'El permiso de salida de empresa no es valido.' },
-        { status: 400 }
-      )
-    }
-
-    await pool.query(
-      'UPDATE empresa SET permite_salir_empresa = ? WHERE id = ?',
-      [body.permite_salir_empresa ? 1 : 0, context.activa.id]
-    )
-
-    return NextResponse.json({
-      ok: true,
-      permite_salir_empresa: body.permite_salir_empresa,
-    })
-  } catch (error) {
-    console.error('Error al actualizar el permiso de salida:', error)
-    return NextResponse.json({ error: 'Error interno del servidor.' }, { status: 500 })
   }
 }
 

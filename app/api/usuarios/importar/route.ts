@@ -19,6 +19,8 @@ interface FilaImportacion {
   especialidad?: string
   area_id?: number
   area_nombre?: string
+  empresa_nombre?: string
+  empresa_origen?: string
   horario?: Array<{ dia_semana: number; hora_inicio: string; hora_fin: string }>
   fila_archivo?: number
 }
@@ -31,6 +33,10 @@ function normalizarArea(valor: string): string {
     .replace(/[^a-zA-Z0-9]/g, '')
     .toUpperCase()
   return normalizada === 'IMPUESTOSYLEGAL' ? 'LEGAL' : normalizada
+}
+
+function normalizarEmpresa(valor: string): string {
+  return valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
 }
 
 function normalizarNombrePersona(valor: string): string {
@@ -118,48 +124,75 @@ export async function POST(request: Request) {
     if (filas.length === 0) return NextResponse.json({ error: 'El archivo no contiene filas para importar.' }, { status: 400 })
     if (filas.length > 500) return NextResponse.json({ error: 'El archivo supera el máximo de 500 filas por importación.' }, { status: 400 })
 
+    const conEmpresa = filas.some((fila) => fila.empresa_nombre !== undefined)
+    if (conEmpresa && areaId !== null) return NextResponse.json({ error: 'Elige la empresa y división desde las columnas del Excel, sin división de destino.' }, { status: 400 })
+    if (conEmpresa && filas.some((fila) => !String(fila.empresa_nombre ?? '').trim())) {
+      return NextResponse.json({ error: 'Todas las filas del Excel deben indicar Empresa.' }, { status: 400 })
+    }
+
+    const empresasCreadas: string[] = []
+    const [empresaRows] = await pool.query('SELECT id, nombre FROM empresa')
+    const empresasPorNombre = new Map<string, { id: number; nombre: string }>()
+    for (const empresa of empresaRows as Array<{ id: number; nombre: string }>) {
+      const clave = normalizarEmpresa(empresa.nombre)
+      if (empresasPorNombre.has(clave)) return NextResponse.json({ error: `Hay empresas duplicadas con el nombre ${empresa.nombre}. Revisa la configuración antes de importar.` }, { status: 409 })
+      empresasPorNombre.set(clave, empresa)
+    }
+    if (conEmpresa) {
+      for (const fila of filas) {
+        const nombre = String(fila.empresa_nombre ?? '').replace(/\s+/g, ' ').trim()
+        const clave = normalizarEmpresa(nombre)
+        if (!clave) return NextResponse.json({ error: 'Una empresa del Excel no tiene un nombre válido.' }, { status: 400 })
+        if (empresasPorNombre.has(clave)) continue
+        const [result] = await pool.query('INSERT INTO empresa (nombre, pais) VALUES (?, ?)', [nombre, 'Perú'])
+        const id = Number((result as { insertId: number }).insertId)
+        empresasPorNombre.set(clave, { id, nombre })
+        empresasCreadas.push(nombre)
+      }
+    }
+
+    const empresaIdDeFila = (fila: FilaImportacion): number | null => conEmpresa
+      ? empresasPorNombre.get(normalizarEmpresa(String(fila.empresa_nombre ?? '')))?.id ?? null
+      : context.activa!.id
+
     const [areaRows] = await pool.query(
-      'SELECT id, nombre FROM areas WHERE empresa_id = ? AND activo = TRUE',
-      [context.activa.id]
+      'SELECT id, nombre, empresa_id FROM areas WHERE activo = TRUE'
     )
-    let areasBase = areaRows as Array<{ id: number; nombre: string }>
-    if (areasBase.length === 0) return NextResponse.json({ error: 'No hay divisiones activas para asignar al personal.' }, { status: 400 })
+    const areasBase = areaRows as Array<{ id: number; nombre: string; empresa_id: number }>
+    if (!conEmpresa && !areasBase.some((area) => area.empresa_id === context.activa!.id)) return NextResponse.json({ error: 'No hay divisiones activas para asignar al personal.' }, { status: 400 })
     const jefeColumn = await tieneColumnaJefeArea()
 
     const divisionesCreadas: string[] = []
     if (areaId === null) {
-      const existentes = new Set(areasBase.map((area) => normalizarArea(area.nombre)))
-      const faltantes = new Map<string, string>()
+      const existentes = new Set(areasBase.map((area) => `${area.empresa_id}:${normalizarArea(area.nombre)}`))
+      const faltantes = new Map<string, { nombre: string; empresaId: number }>()
       for (const fila of filas) {
         const areaNombre = String(fila.area_nombre ?? '').trim()
+        const empresaId = empresaIdDeFila(fila)
         if (!areaNombre) continue
-        const clave = normalizarArea(areaNombre)
+        if (empresaId === null) continue
+        const clave = `${empresaId}:${normalizarArea(areaNombre)}`
         if (!clave || existentes.has(clave) || faltantes.has(clave)) continue
-        faltantes.set(clave, nombreAreaVisible(areaNombre))
+        faltantes.set(clave, { nombre: nombreAreaVisible(areaNombre), empresaId })
       }
-      for (const nombre of faltantes.values()) {
-        await pool.query('INSERT INTO areas (empresa_id, nombre, activo) VALUES (?, ?, TRUE)', [context.activa.id, nombre])
-        divisionesCreadas.push(nombre)
-      }
-      if (divisionesCreadas.length > 0) {
-        const [nuevasAreas] = await pool.query(
-          'SELECT id, nombre FROM areas WHERE empresa_id = ? AND activo = TRUE',
-          [context.activa.id]
-        )
-        areasBase = nuevasAreas as Array<{ id: number; nombre: string }>
+      for (const { nombre, empresaId } of faltantes.values()) {
+        const [result] = await pool.query('INSERT INTO areas (empresa_id, nombre, activo) VALUES (?, ?, TRUE)', [empresaId, nombre])
+        areasBase.push({ id: Number((result as { insertId: number }).insertId), nombre, empresa_id: empresaId })
+        const empresaNombre = [...empresasPorNombre.values()].find((empresa) => empresa.id === empresaId)?.nombre
+        divisionesCreadas.push(conEmpresa ? `${empresaNombre} · ${nombre}` : nombre)
       }
     }
 
     let areasConJefe: Array<{ id: number; jefe_id: number | null }> = []
     if (jefeColumn) {
-      const [rowsJefe] = await pool.query('SELECT id, jefe_id FROM areas WHERE empresa_id = ? AND activo = TRUE', [context.activa.id])
+      const [rowsJefe] = await pool.query('SELECT id, jefe_id FROM areas WHERE activo = TRUE')
       areasConJefe = rowsJefe as Array<{ id: number; jefe_id: number | null }>
     }
     const jefesPorId = new Map(areasConJefe.map((area) => [area.id, area.jefe_id]))
     const areas = areasBase.map((area) => ({ ...area, jefe_id: jefesPorId.get(area.id) ?? null }))
-    const areasPorNombre = new Map(areas.map((area) => [normalizarArea(area.nombre), area.id]))
+    const areasPorNombre = new Map(areas.map((area) => [`${area.empresa_id}:${normalizarArea(area.nombre)}`, area.id]))
     const areasPorId = new Map(areas.map((area) => [area.id, area]))
-    if (areaId !== null && !areasPorId.has(areaId)) return NextResponse.json({ error: 'La división de destino no existe o está inactiva.' }, { status: 400 })
+    if (areaId !== null && areasPorId.get(areaId)?.empresa_id !== context.activa.id) return NextResponse.json({ error: 'La división de destino no existe o está inactiva.' }, { status: 400 })
     if (areaId === null && !filas.some((fila) => fila.area_nombre?.trim())) return NextResponse.json({ error: 'Debes indicar la división de destino o incluir la columna División.' }, { status: 400 })
 
     const [cargoColumn, especialidadColumn, rolJefe] = await Promise.all([
@@ -173,8 +206,9 @@ export async function POST(request: Request) {
 
     const areaIdDeFila = (fila: FilaImportacion): number | null => {
       if (areaId !== null) return areaId
-      if (fila.area_nombre) return areasPorNombre.get(normalizarArea(String(fila.area_nombre))) ?? null
-      if (fila.area_id !== undefined && fila.area_id !== null) return Number(fila.area_id)
+      const empresaId = empresaIdDeFila(fila)
+      if (fila.area_nombre && empresaId !== null) return areasPorNombre.get(`${empresaId}:${normalizarArea(String(fila.area_nombre))}`) ?? null
+      if (fila.area_id !== undefined && fila.area_id !== null && areasPorId.get(Number(fila.area_id))?.empresa_id === empresaId) return Number(fila.area_id)
       return null
     }
 
@@ -215,14 +249,13 @@ export async function POST(request: Request) {
       nombre: string
       correo: string | null
       area_id: number | null
+      empresa_id: number | null
       trainee_inicio: unknown
     }
     const [usuariosEmpresaRows] = await pool.query(
-      `SELECT u.id, u.rol, u.usuario, u.nombre, u.correo, u.area_id, ${columnaTrainee} AS trainee_inicio
+      `SELECT u.id, u.rol, u.usuario, u.nombre, u.correo, u.area_id, a.empresa_id, ${columnaTrainee} AS trainee_inicio
          FROM usuarios u
-         INNER JOIN areas a ON a.id = u.area_id
-        WHERE a.empresa_id = ?`,
-      [context.activa.id]
+         LEFT JOIN areas a ON a.id = u.area_id`
     )
     const usuariosEmpresa = usuariosEmpresaRows as UsuarioImportado[]
     const indicePorUsuario = new Map<string, UsuarioImportado[]>()
@@ -251,6 +284,7 @@ export async function POST(request: Request) {
     const revision: Array<{ fila: number; nombre: string; motivo: string }> = []
     let omitidos = 0
     let actualizados = 0
+    let trasladados = 0
     let jefesAsignados = 0
     let sociosAsignados = 0
 
@@ -295,7 +329,8 @@ export async function POST(request: Request) {
         if (sinCeros.toLowerCase() !== usuario.toLowerCase()) agregarCandidatos(indicePorUsuario.get(sinCeros.toLowerCase()))
         let coincidencias = [...candidatos.values()]
         if (coincidencias.length === 0) {
-          coincidencias = indicePorNombre.get(normalizarNombrePersona(nombre)) ?? []
+          coincidencias = (indicePorNombre.get(normalizarNombrePersona(nombre)) ?? [])
+            .filter((candidato) => candidato.empresa_id === empresaIdDeFila(f))
         }
         // Un correo compartido nunca identifica a una persona. Solo el DNI o
         // un nombre inequívoco pueden vincular una fila con una cuenta previa.
@@ -316,9 +351,43 @@ export async function POST(request: Request) {
             revision.push({ fila: numFila, nombre, motivo: 'Coincide con una cuenta administradora. Se conservó su perfil y su división anterior.' })
             continue
           }
+          const cambioDeUbicacion = existente.area_id !== areaIdFila
+          const identificadoPorDni = Boolean(dni && (existente.usuario === dni || existente.usuario.replace(/^0+(?=\d)/, '') === dni.replace(/^0+(?=\d)/, '')))
+          if (cambioDeUbicacion && identificadoPorDni && conEmpresa) {
+            const esJefeActual = rolActual === 'JEFE_AREA' || jefesPorArea.get(existente.area_id ?? -1) === true && areasPorId.get(existente.area_id ?? -1)?.jefe_id === existente.id
+            if (esJefeActual || rol === 'JEFE_AREA' || tipo === 'GERENTE') {
+              revision.push({ fila: numFila, nombre, motivo: 'El cambio de empresa o división afecta una jefatura. Se conservó la asignación anterior para revisión.' })
+              continue
+            }
+            const conn = await pool.getConnection()
+            try {
+              await conn.beginTransaction()
+              const [resultado] = await conn.query(
+                'UPDATE usuarios SET area_id = ? WHERE id = ? AND area_id = ?',
+                [areaIdFila, existente.id, existente.area_id]
+              )
+              if (Number((resultado as { affectedRows: number }).affectedRows) !== 1) throw new Error('La asignación cambió durante la importación.')
+              await conn.commit()
+              existente.area_id = areaIdFila
+              existente.empresa_id = empresaIdDeFila(f)
+              trasladados++
+              const otrosCambios = [
+                existente.nombre !== nombre && 'nombre',
+                correo && correo.toLowerCase() !== (existente.correo ?? '').trim().toLowerCase() && 'correo',
+                rolActual !== rol && 'rol o cargo',
+              ].filter(Boolean)
+              if (otrosCambios.length) revision.push({ fila: numFila, nombre, motivo: `Se trasladó a ${String(f.empresa_nombre)} · ${areasPorId.get(areaIdFila)?.nombre}. Revisar ${otrosCambios.join(', ')}; se conservaron los demás datos.` })
+              continue
+            } catch {
+              await conn.rollback()
+              errores.push({ fila: numFila, error: 'No se pudo trasladar la cuenta a su nueva empresa y división.' })
+              continue
+            } finally { conn.release() }
+          }
           const cambios = [
             existente.nombre !== nombre && 'nombre',
             correo && correo.toLowerCase() !== (existente.correo ?? '').trim().toLowerCase() && 'correo',
+            existente.empresa_id !== empresaIdDeFila(f) && 'empresa',
             existente.area_id !== areaIdFila && 'división',
             rolActual !== rol && 'rol o jefatura',
           ].filter(Boolean)
@@ -372,7 +441,7 @@ export async function POST(request: Request) {
             valores
           )
           const id = Number((result as { insertId: number }).insertId)
-          if (rol === 'JEFE_AREA' && jefeColumn) await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?', [id, areaIdFila, context.activa.id])
+          if (rol === 'JEFE_AREA' && jefeColumn) await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?', [id, areaIdFila, empresaIdDeFila(f)])
           for (const h of horario) await conn.query('INSERT INTO horarios (usuario_id, dia_semana, hora_inicio, hora_fin) VALUES (?, ?, ?, ?)', [id, h.dia_semana, h.hora_inicio, h.hora_fin])
           await conn.commit()
           creados.push(id)
@@ -391,10 +460,12 @@ export async function POST(request: Request) {
       ok: true,
       creados: creados.length,
       actualizados,
+      trasladados,
       omitidos,
       jefes: jefesAsignados,
       socios: sociosAsignados,
       divisiones_creadas: divisionesCreadas,
+      empresas_creadas: empresasCreadas,
       errores,
       revision,
     })

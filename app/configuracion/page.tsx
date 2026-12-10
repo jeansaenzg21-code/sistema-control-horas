@@ -5,6 +5,7 @@ import { Building2, Eye, Globe, ListChecks, ShieldCheck, User, UserRound, Users 
 import { MainLayout } from '@/components/main-layout'
 import { SettingsAreas } from '@/components/settings-areas'
 import { SettingsActividades } from '@/components/settings-actividades'
+import { SettingsCompanies } from '@/components/settings-companies'
 import { SettingsCompany } from '@/components/settings-company'
 import { SettingsAdmins } from '@/components/settings-admins'
 import { SettingsJefes } from '@/components/settings-jefes'
@@ -20,7 +21,7 @@ type Seccion = { id: string; etiqueta: string; Icono: typeof User; Contenido: Co
 const empresa: Seccion[] = [
   { id: 'areas', etiqueta: 'Divisiones', Icono: Building2, Contenido: SettingsAreas },
   { id: 'actividades', etiqueta: 'Actividades', Icono: ListChecks, Contenido: SettingsActividades },
-  { id: 'empresa', etiqueta: 'Empresa', Icono: Globe, Contenido: SettingsCompany },
+  { id: 'empresa', etiqueta: 'Empresas', Icono: Globe, Contenido: SettingsCompanies },
   { id: 'admins', etiqueta: 'Administradores', Icono: ShieldCheck, Contenido: SettingsAdmins },
   { id: 'jefes', etiqueta: 'Jefes de área', Icono: UserRound, Contenido: SettingsJefes },
   { id: 'socios', etiqueta: 'Socios', Icono: Eye, Contenido: SettingsSocios },
@@ -34,7 +35,9 @@ export default function Configuracion() {
   const esAdmin = usuario?.rol === 'admin'
   const esJefeArea = usuario?.rol === 'jefe_area'
   const esSocio = usuario?.rol === 'socio'
-  const secciones = esAdmin || esSocio ? [perfil, ...empresa] : esJefeArea ? [equipo, perfil] : [perfil]
+  const secciones = esAdmin ? [perfil, ...empresa]
+    : esSocio ? [perfil, ...empresa.map((seccion) => seccion.id === 'empresa' ? { ...seccion, Contenido: SettingsCompany } : seccion)]
+      : esJefeArea ? [equipo, perfil] : [perfil]
   const actual = secciones.find(({ id }) => id === pestana) ?? secciones[0]
   const Contenido = actual.Contenido
   const subtitulo = esAdmin ? 'Administra las divisiones, la empresa y los usuarios'

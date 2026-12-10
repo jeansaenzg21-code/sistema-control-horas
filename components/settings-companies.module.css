@@ -1,0 +1,56 @@
+.page { display: grid; gap: 20px; min-width: 0; }
+.companyPanel, .listPanel { min-width: 0; overflow: hidden; border: 1px solid var(--ad-line, var(--border)); border-radius: 20px; background: var(--ad-panel, var(--card)); }
+.banner { display: flex; align-items: center; gap: 18px; min-height: 116px; padding: 22px 26px; border-bottom: 1px solid var(--border); background: radial-gradient(ellipse at 78% 10%, color-mix(in srgb, var(--primary) 35%, transparent), transparent 49%), linear-gradient(110deg, color-mix(in srgb, var(--primary) 19%, var(--card)), var(--card)); }
+.bannerIcon, .listIcon { display: grid; place-items: center; flex: none; color: #dfbbff; background: linear-gradient(145deg, #572073, #351653); border-radius: 13px; }
+.bannerIcon { width: 60px; height: 60px; }
+.banner h2, .listTitle h2 { color: var(--foreground); font-size: clamp(18px, 1.5vw, 23px); font-weight: 750; }
+.banner p, .listTitle p { color: var(--muted-foreground); font-size: 13px; margin-top: 3px; }
+.selectCompany { margin-left: auto; white-space: nowrap; padding: 8px 11px; border: 1px solid color-mix(in srgb, var(--primary) 60%, var(--border)); border-radius: 9px; color: var(--foreground); background: color-mix(in srgb, var(--primary) 20%, var(--card)); font-size: 12px; font-weight: 650; }
+.companyBody { padding: 20px 22px; }
+.companyFields { display: grid; grid-template-columns: 1.6fr 1fr 1fr; align-content: start; gap: 13px; min-width: 0; }
+.field { display: grid; gap: 7px; min-width: 0; }
+.field > span { font-size: 12px; font-weight: 650; color: var(--foreground); }
+.field strong { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 42px; padding: 9px 12px; overflow: hidden; border: 1px solid var(--input); border-radius: 10px; background: var(--background); color: var(--foreground); font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.field svg { flex: none; color: var(--muted-foreground); }
+.description { grid-column: 1 / -1; }
+.listIcon { width: 40px; height: 40px; }
+.listPanel { padding: 18px; }
+.listHeader { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
+.listTitle { display: flex; align-items: center; gap: 12px; }
+.actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.search { display: flex; align-items: center; gap: 8px; min-width: 215px; height: 37px; padding: 0 11px; border: 1px solid var(--input); border-radius: 10px; color: var(--muted-foreground); background: var(--background); }
+.search:focus-within { border-color: var(--ring); }
+.search input { min-width: 0; flex: 1; outline: none; background: transparent; font-size: 13px; color: var(--foreground); }
+.viewSwitch { display: flex; padding: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); }
+.viewSwitch button { display: grid; place-items: center; width: 34px; height: 32px; border-radius: 7px; color: var(--muted-foreground); }
+.viewSwitch button[aria-pressed="true"] { background: var(--primary); color: white; }
+.createButton { display: inline-flex; align-items: center; gap: 7px; min-height: 37px; padding: 7px 12px; border-radius: 10px; color: white; background: var(--primary); font-size: 13px; font-weight: 650; }
+.tableScroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+.table { width: 100%; border-collapse: collapse; min-width: 660px; text-align: left; font-size: 13px; }
+.table th { padding: 11px 14px; background: var(--ad-raised, var(--muted)); color: var(--muted-foreground); font-weight: 650; }
+.table td { padding: 10px 14px; border-top: 1px solid var(--border); color: var(--foreground); }
+.table tr[data-selected="true"] td { background: color-mix(in srgb, var(--primary) 16%, var(--card)); }
+.table tbody tr:hover td { background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
+.table td:nth-child(4) { white-space: nowrap; }
+.table td:nth-child(4) svg { display: inline; vertical-align: middle; color: var(--muted-foreground); }
+.table td:last-child { white-space: nowrap; }
+.companyName { display: inline-flex; align-items: center; gap: 10px; font-weight: 650; }
+.avatar { display: grid; place-items: center; flex: none; width: 35px; height: 35px; border-radius: 9px; background: color-mix(in srgb, var(--primary) 40%, var(--card)); color: white; font-size: 12px; font-weight: 750; }
+.detailButton, .enterButton { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid color-mix(in srgb, var(--primary) 50%, var(--border)); border-radius: 8px; color: var(--ad-accent-ink, var(--primary)); font-size: 12px; }
+.enterButton { margin-left: 6px; border-color: var(--border); color: var(--muted-foreground); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.companyCard { display: grid; justify-items: start; gap: 6px; padding: 15px; text-align: left; border: 1px solid var(--border); border-radius: 13px; background: var(--card); }
+.companyCard[data-selected="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card)); }
+.companyCard strong { font-size: 14px; }
+.companyCard small, .companyCard > span:last-child { color: var(--muted-foreground); font-size: 12px; }
+.companyCard > span:last-child { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.loading, .empty { padding: 30px; text-align: center; color: var(--muted-foreground); font-size: 13px; }
+.error, .success { display: flex; align-items: center; gap: 7px; margin: 10px 0; padding: 10px 12px; border-radius: 9px; font-size: 13px; }
+.error { color: #fda4af; background: #f43f5e18; }.success { color: #6ee7b7; background: #10b98118; }
+.createForm { margin: 12px 0 17px; padding: 17px; border: 1px solid var(--border); border-radius: 13px; background: var(--background); }
+.formHeading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 13px; }.formHeading h3 { font-size: 15px; font-weight: 700; }
+.formFields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }.formFields label { display: grid; gap: 5px; font-size: 12px; font-weight: 650; }
+.formFields input, .formFields textarea { width: 100%; padding: 9px 10px; border: 1px solid var(--input); border-radius: 8px; background: var(--card); color: var(--foreground); font-size: 13px; }
+.formDescription { grid-column: 1 / -1; }.formActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }.formActions button { padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }.formActions button[type="submit"] { background: var(--primary); border-color: var(--primary); color: white; }
+@media (max-width: 1000px) { .companyBody { grid-template-columns: 1fr; }.companyFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }.description { grid-column: 1 / -1; } }
+@media (max-width: 600px) { .banner { padding: 18px; min-height: 90px; flex-wrap: wrap; }.bannerIcon { width: 45px; height: 45px; }.selectCompany { margin-left: 0; }.companyBody, .listPanel { padding: 14px; }.companyFields { grid-template-columns: 1fr; }.description { grid-column: auto; }.actions, .search { width: 100%; }.search { flex: 1; }.formFields { grid-template-columns: 1fr; }.formDescription { grid-column: auto; } }

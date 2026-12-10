@@ -32,6 +32,8 @@ interface FilaParseada {
   dni?: string
   cargo: string
   area_nombre?: string
+  empresa_nombre?: string
+  empresa_origen?: string
   horario: Array<{ dia_semana: number; hora_inicio: string; hora_fin: string }>
   fila_archivo?: number
 }
@@ -39,11 +41,13 @@ interface FilaParseada {
 interface ResultadoImportacion {
   creados: number
   actualizados?: number
+  trasladados?: number
   omitidos: number
   jefes?: number
   supervisores?: number
   socios?: number
   divisiones_creadas?: string[]
+  empresas_creadas?: string[]
   errores: Array<{ fila: number; error: string }>
   revision?: Array<{ fila: number; nombre: string; motivo: string }>
 }
@@ -66,6 +70,8 @@ const ALIAS_XLSX = {
   correo: ['mail- paredescano', 'mail paredescano', 'correo', 'email'],
   dni: ['dni', 'documento', 'carnet de extranjeria', 'carnet extranjeria', 'carné de extranjería', 'ce'],
   area: ['area', 'área', 'división', 'division'],
+  empresa: ['empresa', 'razón social', 'razon social'],
+  empresaNueva: ['empresa nueva'],
   cargo: ['puesto actual', 'puesto', 'cargo'],
 }
 
@@ -91,6 +97,8 @@ function claveTexto(valor: unknown): string {
 
 function encontrarColumna(encabezados: unknown[], alias: string[]): number {
   const claves = alias.map(claveTexto)
+  const exacta = encabezados.findIndex((encabezado) => claves.includes(claveTexto(encabezado)))
+  if (exacta >= 0) return exacta
   return encabezados.findIndex((encabezado) => {
     const clave = claveTexto(encabezado)
     return claves.some((aliasColumna) => clave === aliasColumna || (aliasColumna.length >= 4 && clave.includes(aliasColumna)))
@@ -171,6 +179,8 @@ function mapearBaseDatos(filas: unknown[][]): FilaParseada[] {
     correo: encontrarColumna(encabezados, ALIAS_XLSX.correo),
     dni: encontrarColumna(encabezados, ALIAS_XLSX.dni),
     area: encontrarColumna(encabezados, ALIAS_XLSX.area),
+    empresa: encontrarColumna(encabezados, ALIAS_XLSX.empresa),
+    empresaNueva: encontrarColumna(encabezados, ALIAS_XLSX.empresaNueva),
     cargo: encontrarColumna(encabezados, ALIAS_XLSX.cargo),
   }
 
@@ -186,8 +196,12 @@ function mapearBaseDatos(filas: unknown[][]): FilaParseada[] {
     const numeroFila = indice + 1
     const nombre = textoCelda(fila[indices.nombre])
     const areaNombre = textoCelda(fila[indices.area])
+    const empresaOrigen = indices.empresa >= 0 ? textoCelda(fila[indices.empresa]) : ''
+    const empresaNueva = indices.empresaNueva >= 0 ? textoCelda(fila[indices.empresaNueva]) : ''
+    const empresaNombre = empresaNueva || empresaOrigen
     if (!nombre) throw new Error(`La fila ${numeroFila} no tiene nombre.`)
     if (!areaNombre) throw new Error(`La fila ${numeroFila} no tiene división.`)
+    if ((indices.empresa >= 0 || indices.empresaNueva >= 0) && !empresaNombre) throw new Error(`La fila ${numeroFila} no tiene empresa.`)
 
     const correoOriginal = indices.correo >= 0 ? textoCelda(fila[indices.correo]) : ''
     const correo = correoOriginal.includes('@') ? correoOriginal : ''
@@ -205,6 +219,8 @@ function mapearBaseDatos(filas: unknown[][]): FilaParseada[] {
       contrasena: dni,
       cargo,
       area_nombre: areaNombre,
+      empresa_nombre: empresaNombre || undefined,
+      empresa_origen: empresaOrigen || undefined,
       horario: [],
       fila_archivo: numeroFila,
     })
@@ -361,18 +377,16 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
         ? (data.errores as ResultadoImportacion['errores'])
         : []
       await Promise.all([cargarUsuarios(), cargarAreas()])
-      if (errores.length === 0 && !data.revision?.length && (data.creados ?? 0) + (data.actualizados ?? 0) > 0) {
-        onClose()
-        return
-      }
       setResultado({
         creados: data.creados ?? 0,
         actualizados: data.actualizados ?? 0,
+        trasladados: data.trasladados ?? 0,
         omitidos: data.omitidos ?? 0,
         jefes: data.jefes ?? 0,
         supervisores: data.supervisores ?? 0,
         socios: data.socios ?? 0,
         divisiones_creadas: Array.isArray(data.divisiones_creadas) ? data.divisiones_creadas : [],
+        empresas_creadas: Array.isArray(data.empresas_creadas) ? data.empresas_creadas : [],
         errores,
         revision: Array.isArray(data.revision) ? data.revision : [],
       })
@@ -384,6 +398,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
   }
 
   const areasDetectadas = filas ? new Set(filas.map((fila) => fila.area_nombre).filter(Boolean)).size : 0
+  const empresasDetectadas = filas ? new Set(filas.map((fila) => fila.empresa_nombre).filter(Boolean)).size : 0
   const correosDetectados = filas?.filter((fila) => fila.correo).length ?? 0
 
   return (
@@ -427,7 +442,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
               </div>
               <h3 className="mt-2 text-xs font-semibold text-foreground">Arrastra tu archivo aquí</h3>
               <p className="mx-auto mt-1 max-w-sm text-[11px] leading-relaxed text-muted-foreground">
-                Usa <span className="font-medium text-foreground">BASE DE DATOS.xlsx</span> para cargar nombres, correos, divisiones y cargos. Los cargos de jefe y gerente se clasifican automáticamente según la división.
+                Usa <span className="font-medium text-foreground">BASE DE DATOS.xlsx</span> para cargar nombres, correos, empresas, divisiones y cargos. Los cargos de jefe y gerente se clasifican automáticamente según la división.
               </p>
               <label
                 htmlFor="archivo-personal"
@@ -458,6 +473,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[10px] text-muted-foreground">
                 <span><strong className="text-foreground">{filas.length}</strong> personas</span>
                 <span><strong className="text-foreground">{areasDetectadas}</strong> divisiones</span>
+                {empresasDetectadas > 0 && <span><strong className="text-foreground">{empresasDetectadas}</strong> empresas</span>}
                 <span><strong className="text-foreground">{correosDetectados}</strong> correos</span>
               </div>
             </div>
@@ -474,7 +490,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
           {tipoArchivo === 'xlsx' && filas && (
             <div className="flex items-center gap-2 rounded-lg border border-[#7c3aed]/25 bg-[#7c3aed]/[0.06] px-3 py-2 text-[10px] text-muted-foreground">
               <KeyRound size={13} className="shrink-0 text-[#c4b5fd]" />
-              <span>El documento se conserva con ocho dígitos (DNI) o nueve (carnet de extranjería). Al reimportar se actualizan nombre, correo, documento, división y cargo de las cuentas existentes; su contraseña actual se conserva. Si falta una división se crea automáticamente. Si el correo viene vacío se genera uno interno, y si varias personas comparten el mismo correo se conserva tal cual: el ingreso siempre es por DNI.</span>
+              <span>Si el Excel tiene «Empresa nueva», se usa como destino; «Empresa» indica la procedencia. Las empresas y divisiones faltantes se crean. Las cuentas existentes se trasladan por DNI, conservando sus datos, contraseña y rol. Las jefaturas y otros cambios requieren revisión.</span>
             </div>
           )}
 
@@ -529,6 +545,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
                 <CheckCircle2 size={16} className="text-emerald-400" />
                 Importación finalizada: {resultado.creados} creado(s)
                 {resultado.actualizados ? ` · ${resultado.actualizados} actualizado(s)` : ''}
+                {resultado.trasladados ? ` · ${resultado.trasladados} trasladado(s) de empresa o división` : ''}
                 {resultado.jefes ? ` · ${resultado.jefes} jefe(s)` : ''}
                 {resultado.supervisores ? ` · ${resultado.supervisores} supervisor(es)` : ''}
                 {resultado.socios ? ` · ${resultado.socios} socio(s)` : ''}
@@ -539,6 +556,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
                   Divisiones creadas: {resultado.divisiones_creadas.join(', ')}
                 </p>
               )}
+              {!!resultado.empresas_creadas?.length && <p className="mt-1 text-[11px] text-emerald-400">Empresas creadas: {resultado.empresas_creadas.join(', ')}</p>}
               {!!resultado.revision?.length && (
                 <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-amber-300">
                   <p className="text-xs font-semibold">{resultado.revision.length} cuenta(s) pendientes de revisión. Se conservaron los datos anteriores.</p>

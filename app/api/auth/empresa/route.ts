@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
-import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
+import pool from '@/lib/db'
+import { getEmpresaContext, getEmpresaDisponible, getUserFromRequest, hashToken, tokenDeRequest } from '@/lib/auth'
+import { esAdmin } from '@/lib/excepciones'
 
 export async function GET(request: Request) {
   const user = await getUserFromRequest(request)
@@ -17,7 +19,17 @@ export async function GET(request: Request) {
 }
 
 export async function PUT(request: Request) {
-  return NextResponse.json({ error: 'El cambio de empresa está deshabilitado.' }, { status: 403 })
+  const user = await getUserFromRequest(request)
+  const token = tokenDeRequest(request)
+  if (!user || !token || !esAdmin(user)) return NextResponse.json({ error: 'Solo un administrador puede cambiar de empresa.' }, { status: 403 })
+  const body = await request.json().catch(() => ({})) as { empresa_id?: unknown }
+  const empresaId = Number(body.empresa_id)
+  if (!Number.isSafeInteger(empresaId) || empresaId <= 0) return NextResponse.json({ error: 'Selecciona una empresa válida.' }, { status: 400 })
+  const empresa = await getEmpresaDisponible(user, empresaId)
+  if (!empresa) return NextResponse.json({ error: 'La empresa no existe o no está disponible.' }, { status: 404 })
+  const [result] = await pool.query('UPDATE sesiones SET empresa_id = ? WHERE token = ? AND usuario_id = ?', [empresaId, hashToken(token), user.id])
+  if (Number((result as { affectedRows: number }).affectedRows) !== 1) return NextResponse.json({ error: 'No se pudo cambiar la empresa de la sesión.' }, { status: 409 })
+  return NextResponse.json({ ok: true, empresa_activa: empresa })
 }
 
 export async function DELETE(request: Request) {
