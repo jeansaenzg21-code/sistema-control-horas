@@ -44,10 +44,10 @@ export function SelectorDivision({ areas, areaId, onChange, id, etiqueta, todas,
         control.current?.focus()
       }}>
       <button id={id} aria-label={etiqueta} ref={control} type="button" className={styles.control} aria-expanded={abierto}
-        aria-controls={abierto ? idLista : undefined} onClick={() => setAbierto(!abierto)}>
+        aria-controls={idLista} onClick={() => setAbierto(!abierto)}>
         <span>{nombre ?? todas ?? 'Elegir división'}</span><ChevronDown size={17} aria-hidden="true" />
       </button>
-      {abierto && <div id={idLista} className={styles.divisionMenu}>
+      <div id={idLista} className={styles.divisionMenu} data-open={abierto} aria-hidden={!abierto} inert={!abierto}>
         <ul className={styles.divisionOptions} aria-label={etiquetaOpciones}>
           {todas && <li><button type="button" aria-pressed={!areaId} onClick={() => elegir('')}>
             <span>{todas}</span>{!areaId && <Check size={16} aria-hidden="true" />}
@@ -63,7 +63,7 @@ export function SelectorDivision({ areas, areaId, onChange, id, etiqueta, todas,
           {!areas.length && <li className={styles.noDivisions}>No hay divisiones disponibles.</li>}
         </ul>
         {areaId && !todas && <button type="button" className={styles.clearDivision} onClick={() => elegir('')}>Quitar selección</button>}
-      </div>}
+      </div>
     </div>
   )
 }

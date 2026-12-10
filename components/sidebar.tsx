@@ -20,7 +20,8 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
+import { navegarModulo } from '@/lib/transicion-modulos'
 import { cn } from '@/lib/utils'
 import { Logo } from './logo'
 import { useAuth, type Rol, type Usuario } from '@/lib/auth-context'
@@ -82,6 +83,7 @@ export function obtenerModulosVisibles(usuario: Usuario | null) {
 }
 
 export function Sidebar({ abierto, minimizada, onAlternarMinimizado, onCerrar }: SidebarProps) {
+  const router = useRouter()
   const [vistaRapida, setVistaRapida] = useState(false)
   const puedeDesplegar = minimizada
   const seleccionarModulo = () => {
@@ -106,7 +108,7 @@ export function Sidebar({ abierto, minimizada, onAlternarMinimizado, onCerrar }:
         key={item.href}
         href={item.href}
         prefetch
-        onClick={seleccionarModulo}
+        onClick={(evento) => { seleccionarModulo(); navegarModulo(item.href, router, evento) }}
         title={minimizada ? label : undefined}
         aria-label={minimizada ? label : undefined}
         aria-current={isActive ? 'page' : undefined}
@@ -226,7 +228,7 @@ export function Sidebar({ abierto, minimizada, onAlternarMinimizado, onCerrar }:
         </nav>
         <div className={cn('space-y-2 border-t border-sidebar-border px-3 py-3', minimizada && 'md:px-1.5')}>
             <div className="admin-sidebar-footer">
-              <Link href="/configuracion" prefetch onClick={seleccionarModulo} aria-label="Configuración" aria-current={pathname === "/configuracion" ? "page" : undefined}><Settings size={23} /><span className={cn(minimizada && "md:hidden")}>Configuración</span></Link>
+              <Link href="/configuracion" prefetch onClick={(evento) => { seleccionarModulo(); navegarModulo('/configuracion', router, evento) }} aria-label="Configuración" aria-current={pathname === "/configuracion" ? "page" : undefined}><Settings size={23} /><span className={cn(minimizada && "md:hidden")}>Configuración</span></Link>
               <button type="button" onClick={alternarMinimizado} aria-label={minimizada ? "Expandir menú" : "Minimizar menú"}>{minimizada ? <ChevronsRight size={17} /> : <ChevronsLeft size={17} />}</button>
             </div>
           <button

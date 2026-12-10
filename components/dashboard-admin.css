@@ -296,6 +296,51 @@
   padding: clamp(12px, 1vw, 20px) clamp(12px, 1.5vw, 28px);
 }
 .app-module-content[data-wide="true"] { max-width: none; }
+
+/* La navegación mantiene la cabecera y el menú estables; entra solo el contenido. */
+@keyframes module-content-enter {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+.app-module-content { transition: opacity 110ms ease-in; }
+.module-leaving .app-module-content { opacity: .35; }
+.module-enter { animation: module-content-enter 240ms ease-out backwards; }
+.module-heading-enter { animation: module-content-enter 180ms ease-out backwards; }
+.admin-sidebar nav a,
+.mobile-hours-nav a { transition: color 220ms ease, background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease; }
+
+/* Respuesta uniforme de los controles: la animación usa color y composición,
+   sin modificar dimensiones ni hacer saltar el contenido de las tablas. */
+.admin-shell :where(button, a, input, select, textarea, [role="button"], [role="tab"], [role="option"]) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, filter;
+  transition-duration: 170ms;
+  transition-timing-function: cubic-bezier(.22, 1, .36, 1);
+}
+.admin-shell :where(input, select, textarea):focus-visible {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 17%, transparent);
+}
+.admin-shell :where(button, a, [role="button"], [role="tab"], [role="option"]):active:not(:disabled) {
+  filter: brightness(.95);
+}
+.admin-shell :where(button, a, [role="button"], [role="tab"], [role="option"]):disabled {
+  opacity: .55;
+}
+@media (hover: hover) and (pointer: fine) {
+  .admin-shell :where(button, a, [role="button"], [role="tab"], [role="option"]):hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+  .admin-shell :where(tr, [role="row"]) { transition: background-color 170ms ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .module-enter, .module-heading-enter { animation: none; }
+  .app-module-content { transition: none; }
+  .module-leaving .app-module-content { opacity: 1; }
+  .admin-sidebar nav a, .mobile-hours-nav a { transition: none; }
+  .admin-shell :where(button, a, input, select, textarea, [role="button"], [role="tab"], [role="option"], tr, [role="row"]) {
+    transition: none;
+  }
+}
 @media (min-width: 768px) {
   .admin-shell > .admin-sidebar[data-preview="true"] {
     width: 220px;

@@ -58,7 +58,7 @@ export default function Configuracion() {
           <p className={styles.readonly}><Eye size={16} aria-hidden="true" /> Configuración de la empresa en modo de solo lectura.</p>
         )}
 
-        <section id="contenido-configuracion" className={styles.content} aria-label={actual.etiqueta}>
+        <section key={actual.id} id="contenido-configuracion" className={`${styles.content} module-enter`} aria-label={actual.etiqueta}>
             <fieldset className={styles.fields} disabled={esSocio}>
               <Contenido key={actual.id} />
             </fieldset>

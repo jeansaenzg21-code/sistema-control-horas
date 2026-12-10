@@ -4,6 +4,7 @@ import { useRef, useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, Bell, User, CheckCheck, ArrowRight, Settings, LogOut, ChevronDown, Menu, ShieldCheck } from 'lucide-react'
 import { opcionesApi } from '@/lib/api-cliente'
+import { navegarModulo } from '@/lib/transicion-modulos'
 import { useAuth } from '@/lib/auth-context'
 import { useNotificaciones } from '@/lib/notificaciones-context'
 import { Logo } from './logo'
@@ -65,7 +66,7 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
 
   const irAConfiguracion = () => {
     setMenuUsuarioAbierto(false)
-    router.push('/configuracion')
+    navegarModulo('/configuracion', router)
   }
 
   const manejarLogout = () => {
@@ -110,7 +111,7 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
           <ArrowLeft size={20} aria-hidden="true" />
         </button>}
         <div className="admin-brand"><Logo size={54} /><div><strong>Paredes Cano</strong><small>Registro de horas</small></div></div>
-        <div className="min-w-0">
+        <div key={title} className="min-w-0 module-heading-enter">
           <h1 className="truncate text-lg font-bold tracking-tight text-foreground">{title}</h1>
           {subtitle && <p className="truncate text-[11px] text-muted-foreground">{subtitle}</p>}
         </div>

@@ -171,6 +171,16 @@
   animation: fadeIn 0.2s ease-out;
 }
 
+/* Los menús y paneles creados en portales también entran suavemente. Las
+   animaciones propias de cada componente tienen prioridad sobre este fallback. */
+:where([role="menu"], [role="listbox"], [role="dialog"]) {
+  transition: opacity 180ms cubic-bezier(.22, 1, .36, 1);
+  @starting-style { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where([role="menu"], [role="listbox"], [role="dialog"]) { transition: none; }
+}
+
 .slide-in-from-bottom-4 {
   animation: slideInFromBottom 0.25s ease-out;
 }

@@ -7,6 +7,7 @@ import { obtenerModulosVisibles, Sidebar } from './sidebar'
 import { Header } from './header'
 import { useAuth } from '@/lib/auth-context'
 import { cn } from '@/lib/utils'
+import { limpiarTransicionModulo, navegarModulo } from '@/lib/transicion-modulos'
 import './dashboard-admin.css'
 
 interface MainLayoutProps {
@@ -74,6 +75,7 @@ export function MainLayout({ children, title, subtitle, ancho = 'normal', header
   // navegacion no venga de un enlace del propio menu.
   useEffect(() => {
     setMenuAbierto(false)
+    limpiarTransicionModulo()
   }, [pathname])
 
   useEffect(() => {
@@ -125,13 +127,13 @@ export function MainLayout({ children, title, subtitle, ancho = 'normal', header
         />
 
         <main className="flex-1 overflow-y-auto bg-background">
-          <div className="app-module-content" data-wide={ancho === 'ancho'}>
+          <div key={pathname} className="app-module-content module-enter" data-wide={ancho === 'ancho'}>
             {children}
           </div>
         </main>
         {navegacionMovil && <nav ref={barraMovil} className="mobile-hours-nav no-print" aria-label="Navegación móvil">
           {accesosMoviles.map(({ href, label, icon }) => (
-            <Link key={href} href={href} aria-current={activoMovil(href) ? 'page' : undefined}>
+            <Link key={href} href={href} onClick={(evento) => navegarModulo(href, router, evento)} aria-current={activoMovil(href) ? 'page' : undefined}>
               <span aria-hidden="true">{icon}</span>
               {etiquetasMoviles[href] ?? label}
             </Link>
