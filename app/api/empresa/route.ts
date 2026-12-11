@@ -18,10 +18,11 @@ export async function GET(request: Request) {
       if (esAdmin(user)) {
         const [empresas] = await pool.query(`
           SELECT e.id, e.nombre, e.descripcion, e.pais, e.ciudad, e.logo, e.permite_salir_empresa,
-                 COUNT(DISTINCT u.id) AS usuarios_count
+                 COUNT(DISTINCT CASE WHEN u.activo = TRUE THEN u.id END) AS usuarios_count,
+                 COUNT(DISTINCT u.id) AS usuarios_total
           FROM empresa e
           LEFT JOIN areas a ON a.empresa_id = e.id
-          LEFT JOIN usuarios u ON u.area_id = a.id AND u.activo = TRUE
+          LEFT JOIN usuarios u ON u.area_id = a.id
           GROUP BY e.id, e.nombre, e.descripcion, e.pais, e.ciudad, e.logo, e.permite_salir_empresa
           ORDER BY e.nombre
         `)

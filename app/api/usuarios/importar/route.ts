@@ -355,32 +355,77 @@ export async function POST(request: Request) {
           const identificadoPorDni = Boolean(dni && (existente.usuario === dni || existente.usuario.replace(/^0+(?=\d)/, '') === dni.replace(/^0+(?=\d)/, '')))
           if (cambioDeUbicacion && identificadoPorDni && conEmpresa) {
             const esJefeActual = rolActual === 'JEFE_AREA' || jefesPorArea.get(existente.area_id ?? -1) === true && areasPorId.get(existente.area_id ?? -1)?.jefe_id === existente.id
-            if (esJefeActual || rol === 'JEFE_AREA' || tipo === 'GERENTE') {
-              revision.push({ fila: numFila, nombre, motivo: 'El cambio de empresa o división afecta una jefatura. Se conservó la asignación anterior para revisión.' })
-              continue
-            }
+            const debeSerJefe = esJefeActual || rol === 'JEFE_AREA' || tipo === 'GERENTE'
+            const rolDestino = debeSerJefe ? 'JEFE_AREA' : rolActual
+            const empresaAnterior = existente.empresa_id
+            const areaAnterior = existente.area_id
             const conn = await pool.getConnection()
             try {
               await conn.beginTransaction()
+              if (debeSerJefe && empresaAnterior !== empresaIdDeFila(f)) {
+                // Los clientes pertenecen a la división; presupuestos y proyectos
+                // guardan además empresa_id. Mover solo al jefe ocultaría su
+                // cartera y podría cruzar datos entre empresas.
+                const [cartera] = await conn.query(
+                  'SELECT COUNT(*) AS total FROM clientes WHERE area_id = ?',
+                  [areaAnterior]
+                )
+                if (Number((cartera as Array<{ total: number }>)[0]?.total) > 0) {
+                  throw new Error('La división de origen tiene clientes. Revisa y traslada su cartera, presupuestos y proyectos antes de mover al jefe; el Excel no modificó esta cuenta.')
+                }
+              }
+              if (debeSerJefe) {
+                const [jefaturas] = await conn.query(
+                  'SELECT id, jefe_id FROM areas WHERE id IN (?, ?) FOR UPDATE',
+                  [areaAnterior, areaIdFila]
+                )
+                const destino = (jefaturas as Array<{ id: number; jefe_id: number | null }>).find((area) => area.id === areaIdFila)
+                if (!destino || (destino.jefe_id != null && Number(destino.jefe_id) !== existente.id)) {
+                  throw new Error('La división de destino ya tiene otro jefe de área. Revisa esa jefatura antes de trasladar esta cuenta.')
+                }
+              }
               const [resultado] = await conn.query(
-                'UPDATE usuarios SET area_id = ? WHERE id = ? AND area_id = ?',
-                [areaIdFila, existente.id, existente.area_id]
+                'UPDATE usuarios SET area_id = ?, rol = ? WHERE id = ? AND area_id = ?',
+                [areaIdFila, rolDestino, existente.id, areaAnterior]
               )
               if (Number((resultado as { affectedRows: number }).affectedRows) !== 1) throw new Error('La asignación cambió durante la importación.')
+              if (debeSerJefe) {
+                await conn.query('UPDATE areas SET jefe_id = NULL WHERE jefe_id = ?', [existente.id])
+                await conn.query('UPDATE areas SET jefe_id = ? WHERE id = ?', [existente.id, areaIdFila])
+              }
+              if (empresaAnterior != null) {
+                await conn.query('UPDATE sesiones SET empresa_id = ? WHERE usuario_id = ? AND empresa_id = ?', [empresaIdDeFila(f), existente.id, empresaAnterior])
+              }
               await conn.commit()
               existente.area_id = areaIdFila
               existente.empresa_id = empresaIdDeFila(f)
+              existente.rol = rolDestino
+              if (debeSerJefe) {
+                if (areaAnterior != null) {
+                  jefesPorArea.set(areaAnterior, false)
+                  const anterior = areasPorId.get(areaAnterior)
+                  if (anterior?.jefe_id === existente.id) anterior.jefe_id = null
+                }
+                jefesPorArea.set(areaIdFila, true)
+                const destino = areasPorId.get(areaIdFila)
+                if (destino) destino.jefe_id = existente.id
+                jefesAsignados++
+              }
               trasladados++
               const otrosCambios = [
                 existente.nombre !== nombre && 'nombre',
                 correo && correo.toLowerCase() !== (existente.correo ?? '').trim().toLowerCase() && 'correo',
-                rolActual !== rol && 'rol o cargo',
+                rolDestino !== rol && 'rol o cargo',
               ].filter(Boolean)
-              if (otrosCambios.length) revision.push({ fila: numFila, nombre, motivo: `Se trasladó a ${String(f.empresa_nombre)} · ${areasPorId.get(areaIdFila)?.nombre}. Revisar ${otrosCambios.join(', ')}; se conservaron los demás datos.` })
+              if (debeSerJefe || otrosCambios.length) revision.push({
+                fila: numFila,
+                nombre,
+                motivo: `Se trasladó a ${String(f.empresa_nombre)} · ${areasPorId.get(areaIdFila)?.nombre}${debeSerJefe ? ' como jefe de área' : ''}. Se conservó la cuenta y sus registros${otrosCambios.length ? `; revisar ${otrosCambios.join(', ')}` : ''}.`,
+              })
               continue
-            } catch {
+            } catch (error) {
               await conn.rollback()
-              errores.push({ fila: numFila, error: 'No se pudo trasladar la cuenta a su nueva empresa y división.' })
+              errores.push({ fila: numFila, error: error instanceof Error && (error.message.startsWith('La división de destino ya tiene') || error.message.startsWith('La división de origen tiene clientes')) ? error.message : 'No se pudo trasladar la cuenta a su nueva empresa y división.' })
               continue
             } finally { conn.release() }
           }

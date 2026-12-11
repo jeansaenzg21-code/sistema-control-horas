@@ -61,7 +61,7 @@ interface AuthContextValue {
 function mapRol(dbRol: string): Rol {
   if (dbRol === 'SUPERVISOR') return 'supervisor'
   if (dbRol === 'JEFE_AREA') return 'jefe_area'
-  if (dbRol === 'ADMINISTRACION') return 'admin'
+  if (dbRol === 'ADMINISTRACION' || dbRol === 'ADMIN') return 'admin'
   if (dbRol === 'SOCIO') return 'socio'
   if (dbRol === 'PERSONAL') return 'personal'
   // Antes este `return` sin más convertía cualquier rol desconocido en
@@ -285,6 +285,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setEmpresaActiva(normalizeEmpresa(data.empresa_activa ?? {}))
       setUsuario((actual) => actual ? { ...actual, empresa_id: empresaId } : actual)
       setRequiereEmpresa(false)
+      // Una carga iniciada en la empresa anterior no debe sustituir el personal
+      // de la empresa a la que acabamos de ingresar.
+      if (peticionUsuariosRef.current) await peticionUsuariosRef.current
       await cargarUsuarios()
       return { ok: true }
     } catch {

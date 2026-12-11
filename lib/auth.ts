@@ -2,6 +2,7 @@ import { tieneColumnasTrainee, CONDICION_TRAINEE } from '@/lib/trainees-esquema'
 import { randomBytes, createHash } from 'crypto'
 import { RowDataPacket } from 'mysql2'
 import pool from './db'
+import { esAdministrador } from './permisos'
 
 const SESSION_DURATION_HOURS = 72
 
@@ -190,7 +191,7 @@ export async function getUserFromRequest(request: Request): Promise<SessionUser 
 }
 
 export async function getEmpresasDisponibles(user: SessionUser): Promise<EmpresaSesion[]> {
-  if (user.rol === 'ADMINISTRACION') {
+  if (esAdministrador(user)) {
     const [rows] = await pool.query(
       'SELECT id, nombre, descripcion, pais, ciudad, logo, permite_salir_empresa FROM empresa ORDER BY id'
     )
@@ -235,7 +236,7 @@ async function getDefaultEmpresaId(usuarioId: number): Promise<number | null> {
   const user = userRows as Array<{ rol: string; empresa_id: number | null }>
   if (user.length === 0) return null
 
-  if (user[0].rol === 'ADMINISTRACION') {
+  if (esAdministrador({ id: usuarioId, rol: user[0].rol, area_id: null })) {
     const [empresaRows] = await pool.query('SELECT id FROM empresa ORDER BY id LIMIT 1')
     const empresas = empresaRows as Array<{ id: number }>
     return empresas.length > 0 ? Number(empresas[0].id) : null

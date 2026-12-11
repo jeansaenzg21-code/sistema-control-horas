@@ -6,6 +6,7 @@
 .banner h2, .listTitle h2 { color: var(--foreground); font-size: clamp(18px, 1.5vw, 23px); font-weight: 750; }
 .banner p, .listTitle p { color: var(--muted-foreground); font-size: 13px; margin-top: 3px; }
 .selectCompany { margin-left: auto; white-space: nowrap; padding: 8px 11px; border: 1px solid color-mix(in srgb, var(--primary) 60%, var(--border)); border-radius: 9px; color: var(--foreground); background: color-mix(in srgb, var(--primary) 20%, var(--card)); font-size: 12px; font-weight: 650; }
+.backButton { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid var(--border); border-radius: 10px; color: var(--foreground); }
 .companyBody { padding: 20px 22px; }
 .companyFields { display: grid; grid-template-columns: 1.6fr 1fr 1fr; align-content: start; gap: 13px; min-width: 0; }
 .field { display: grid; gap: 7px; min-width: 0; }
@@ -21,6 +22,8 @@
 .search { display: flex; align-items: center; gap: 8px; min-width: 215px; height: 37px; padding: 0 11px; border: 1px solid var(--input); border-radius: 10px; color: var(--muted-foreground); background: var(--background); }
 .search:focus-within { border-color: var(--ring); }
 .search input { min-width: 0; flex: 1; outline: none; background: transparent; font-size: 13px; color: var(--foreground); }
+.filterButton { min-height: 37px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 10px; color: var(--muted-foreground); background: var(--background); font-size: 12px; font-weight: 650; }
+.filterButton[aria-pressed="true"] { color: var(--foreground); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 20%, var(--card)); }
 .viewSwitch { display: flex; padding: 2px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); }
 .viewSwitch button { display: grid; place-items: center; width: 34px; height: 32px; border-radius: 7px; color: var(--muted-foreground); }
 .viewSwitch button[aria-pressed="true"] { background: var(--primary); color: white; }
@@ -38,6 +41,22 @@
 .avatar { display: grid; place-items: center; flex: none; width: 35px; height: 35px; border-radius: 9px; background: color-mix(in srgb, var(--primary) 40%, var(--card)); color: white; font-size: 12px; font-weight: 750; }
 .detailButton, .enterButton { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid color-mix(in srgb, var(--primary) 50%, var(--border)); border-radius: 8px; color: var(--ad-accent-ink, var(--primary)); font-size: 12px; }
 .enterButton { margin-left: 6px; border-color: var(--border); color: var(--muted-foreground); }
+.deleteButton { display: inline-grid; place-items: center; width: 30px; height: 29px; margin-left: 7px; border: 1px solid #f43f5e66; border-radius: 8px; color: #fb7185; vertical-align: middle; }
+.deleteButton:disabled { opacity: .35; cursor: not-allowed; }
+.inactiveCount { color: var(--muted-foreground); }
+.cardActions { display: flex; align-items: center; gap: 5px; margin-top: 8px; }
+.cardActions .deleteButton { margin-left: 0; }
+.personnel { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+.personnel h3 { color: var(--foreground); font-size: 16px; font-weight: 700; }
+.personnel h3 span, .personnel h4 span { margin-left: 6px; color: var(--muted-foreground); font-size: 12px; font-weight: 500; }
+.personnelArea { margin-top: 18px; }
+.personnelArea h4 { margin-bottom: 9px; color: var(--foreground); font-size: 14px; font-weight: 650; }
+.personnelGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.personnelItem { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); }
+.personnelItem > div { min-width: 0; }
+.personnelItem strong, .personnelItem small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.personnelItem strong { color: var(--foreground); font-size: 13px; }
+.personnelItem small { margin-top: 2px; color: var(--muted-foreground); font-size: 11px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .companyCard { display: grid; justify-items: start; gap: 6px; padding: 15px; text-align: left; border: 1px solid var(--border); border-radius: 13px; background: var(--card); }
 .companyCard[data-selected="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card)); }
