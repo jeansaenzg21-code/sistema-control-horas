@@ -33,6 +33,7 @@ export async function DELETE(request: Request, { params }: Params) {
         AND c.COLUMN_NAME IN ('empresa_id', 'area_id')
         AND c.TABLE_NAME NOT IN ('empresa', 'areas')
     `)
+    const relaciones: Array<{ tabla: string; total: number }> = []
     for (const { tabla, columna } of columns as Array<{ tabla: string; columna: string }>) {
       if (columna === 'area_id' && !areaIds.length) continue
       const table = `\`${tabla.replaceAll('`', '``')}\``
@@ -44,12 +45,15 @@ export async function DELETE(request: Request, { params }: Params) {
           : `SELECT COUNT(*) AS total FROM ${table} WHERE ${field} IN (${placeholders})`,
         columna === 'empresa_id' ? [id] : areaIds
       )
-      if (Number((rows as Array<{ total: number }>)[0]?.total) > 0) {
-        await connection.rollback()
-        return NextResponse.json({ error: tabla === 'usuarios'
-          ? 'La empresa tiene usuarios registrados, activos o inactivos. No se eliminarán sus cuentas.'
-          : 'La empresa conserva datos relacionados. No se puede eliminar sin perder información.' }, { status: 409 })
-      }
+      const total = Number((rows as Array<{ total: number }>)[0]?.total)
+      if (total > 0) relaciones.push({ tabla, total })
+    }
+    if (relaciones.length > 0) {
+      await connection.rollback()
+      return NextResponse.json({
+        error: `No se eliminó la empresa porque conserva registros relacionados: ${relaciones.map(({ tabla, total }) => `${tabla} (${total})`).join(', ')}.`,
+        relaciones,
+      }, { status: 409 })
     }
     await connection.query('DELETE FROM areas WHERE empresa_id = ?', [id])
     await connection.query('DELETE FROM empresa WHERE id = ?', [id])
@@ -58,7 +62,7 @@ export async function DELETE(request: Request, { params }: Params) {
   } catch (error) {
     await connection.rollback()
     console.error('Error al eliminar empresa:', error)
-    return NextResponse.json({ error: 'La empresa conserva relaciones que impiden eliminarla.' }, { status: 409 })
+    return NextResponse.json({ error: 'No se pudo eliminar la empresa por un error de base de datos. No se aplicaron cambios.' }, { status: 500 })
   } finally {
     connection.release()
   }

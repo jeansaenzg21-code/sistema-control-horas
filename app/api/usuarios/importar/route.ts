@@ -354,7 +354,8 @@ export async function POST(request: Request) {
           const cambioDeUbicacion = existente.area_id !== areaIdFila
           const identificadoPorDni = Boolean(dni && (existente.usuario === dni || existente.usuario.replace(/^0+(?=\d)/, '') === dni.replace(/^0+(?=\d)/, '')))
           if (cambioDeUbicacion && identificadoPorDni && conEmpresa) {
-            const esJefeActual = rolActual === 'JEFE_AREA' || jefesPorArea.get(existente.area_id ?? -1) === true && areasPorId.get(existente.area_id ?? -1)?.jefe_id === existente.id
+            const dirigeAreaOrigen = areasPorId.get(existente.area_id ?? -1)?.jefe_id === existente.id
+            const esJefeActual = rolActual === 'JEFE_AREA' || dirigeAreaOrigen
             const debeSerJefe = esJefeActual || rol === 'JEFE_AREA' || tipo === 'GERENTE'
             const rolDestino = debeSerJefe ? 'JEFE_AREA' : rolActual
             const empresaAnterior = existente.empresa_id
@@ -362,7 +363,7 @@ export async function POST(request: Request) {
             const conn = await pool.getConnection()
             try {
               await conn.beginTransaction()
-              if (debeSerJefe && empresaAnterior !== empresaIdDeFila(f)) {
+              if (dirigeAreaOrigen && empresaAnterior !== empresaIdDeFila(f)) {
                 if (areaAnterior == null) throw new Error('El jefe no tiene una división de origen válida.')
                 // La cartera pertenece a la jefatura de la división. Preservamos
                 // los IDs y todas las relaciones de cada cliente y presupuesto.
