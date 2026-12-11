@@ -363,15 +363,64 @@ export async function POST(request: Request) {
             try {
               await conn.beginTransaction()
               if (debeSerJefe && empresaAnterior !== empresaIdDeFila(f)) {
-                // Los clientes pertenecen a la división; presupuestos y proyectos
-                // guardan además empresa_id. Mover solo al jefe ocultaría su
-                // cartera y podría cruzar datos entre empresas.
+                if (areaAnterior == null) throw new Error('El jefe no tiene una división de origen válida.')
+                // La cartera pertenece a la jefatura de la división. Preservamos
+                // los IDs y todas las relaciones de cada cliente y presupuesto.
                 const [cartera] = await conn.query(
-                  'SELECT COUNT(*) AS total FROM clientes WHERE area_id = ?',
+                  'SELECT id FROM clientes WHERE area_id = ? FOR UPDATE',
                   [areaAnterior]
                 )
-                if (Number((cartera as Array<{ total: number }>)[0]?.total) > 0) {
-                  throw new Error('La división de origen tiene clientes. Revisa y traslada su cartera, presupuestos y proyectos antes de mover al jefe; el Excel no modificó esta cuenta.')
+                const clientesIds = (cartera as Array<{ id: number }>).map((cliente) => Number(cliente.id))
+                const proyectosDeClientes = clientesIds.length > 0
+                  ? `cliente_id IN (${clientesIds.map(() => '?').join(', ')}) OR `
+                  : ''
+                const [proyectos] = await conn.query(
+                  `SELECT id FROM proyectos WHERE ${proyectosDeClientes}
+                   (cliente_id IS NULL AND jefe_id = ? AND empresa_id = ?) FOR UPDATE`,
+                  [...clientesIds, existente.id, empresaAnterior]
+                )
+                const proyectoIds = (proyectos as Array<{ id: number }>).map((proyecto) => Number(proyecto.id))
+                if (clientesIds.length > 0) {
+                  const marcadores = clientesIds.map(() => '?').join(', ')
+                  await conn.query(
+                    `UPDATE presupuestos SET empresa_id = ? WHERE cliente_id IN (${marcadores})`,
+                    [empresaIdDeFila(f), ...clientesIds]
+                  )
+                  await conn.query(
+                    `UPDATE proyectos SET empresa_id = ? WHERE cliente_id IN (${marcadores})`,
+                    [empresaIdDeFila(f), ...clientesIds]
+                  )
+                  await conn.query(
+                    `UPDATE clientes SET area_id = ? WHERE id IN (${marcadores}) AND area_id = ?`,
+                    [areaIdFila, ...clientesIds, areaAnterior]
+                  )
+                }
+                await conn.query(
+                  'UPDATE proyectos SET empresa_id = ? WHERE cliente_id IS NULL AND jefe_id = ? AND empresa_id = ?',
+                  [empresaIdDeFila(f), existente.id, empresaAnterior]
+                )
+                if (proyectoIds.length > 0) {
+                  const proyectosMarcadores = proyectoIds.map(() => '?').join(', ')
+                  await conn.query(
+                    `INSERT IGNORE INTO proyecto_areas (proyecto_id, area_id)
+                     SELECT proyecto_id, ? FROM proyecto_areas
+                     WHERE area_id = ? AND proyecto_id IN (${proyectosMarcadores})`,
+                    [areaIdFila, areaAnterior, ...proyectoIds]
+                  )
+                  const [faltantes] = await conn.query(
+                    `SELECT COUNT(*) AS total FROM proyecto_areas origen
+                     WHERE origen.area_id = ? AND origen.proyecto_id IN (${proyectosMarcadores})
+                       AND NOT EXISTS (SELECT 1 FROM proyecto_areas destino
+                                       WHERE destino.proyecto_id = origen.proyecto_id AND destino.area_id = ?)`,
+                    [areaAnterior, ...proyectoIds, areaIdFila]
+                  )
+                  if (Number((faltantes as Array<{ total: number }>)[0]?.total) > 0) {
+                    throw new Error('No se pudieron conservar todas las asociaciones de proyectos.')
+                  }
+                  await conn.query(
+                    `DELETE FROM proyecto_areas WHERE area_id = ? AND proyecto_id IN (${proyectosMarcadores})`,
+                    [areaAnterior, ...proyectoIds]
+                  )
                 }
               }
               if (debeSerJefe) {
@@ -425,7 +474,7 @@ export async function POST(request: Request) {
               continue
             } catch (error) {
               await conn.rollback()
-              errores.push({ fila: numFila, error: error instanceof Error && (error.message.startsWith('La división de destino ya tiene') || error.message.startsWith('La división de origen tiene clientes')) ? error.message : 'No se pudo trasladar la cuenta a su nueva empresa y división.' })
+              errores.push({ fila: numFila, error: error instanceof Error && (error.message.startsWith('La división de destino ya tiene') || error.message.startsWith('El jefe no tiene')) ? error.message : 'No se pudo trasladar la cuenta, su cartera y sus presupuestos. No se aplicaron cambios a esta fila.' })
               continue
             } finally { conn.release() }
           }

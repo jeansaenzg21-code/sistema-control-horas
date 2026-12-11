@@ -559,7 +559,7 @@ export function SettingsImportarPersonal({ areas, onClose }: Props) {
               {!!resultado.empresas_creadas?.length && <p className="mt-1 text-[11px] text-emerald-400">Empresas creadas: {resultado.empresas_creadas.join(', ')}</p>}
               {!!resultado.revision?.length && (
                 <div className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-amber-300">
-                  <p className="text-xs font-semibold">{resultado.revision.length} cuenta(s) pendientes de revisión. Se conservaron los datos anteriores.</p>
+                  <p className="text-xs font-semibold">{resultado.revision.length} cuenta(s) con observaciones. Revisa el resultado de cada fila.</p>
                   <ul className="mt-1 max-h-32 overflow-y-auto pl-4 text-[11px] list-disc">
                     {resultado.revision.map((item) => <li key={`${item.fila}-${item.nombre}`}>Fila {item.fila}, {item.nombre}: {item.motivo}</li>)}
                   </ul>
