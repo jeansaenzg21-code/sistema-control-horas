@@ -13,7 +13,7 @@ import styles from './cronograma-actividades.module.css'
 
 type Vista = 'semana' | 'dia' | 'lista'
 const PERU = 'America/Lima'
-const JORNADA_OBJETIVO_SEGUNDOS = 8 * 60 * 60
+const JORNADA_OBJETIVO_SEGUNDOS = 9 * 60 * 60
 const horaLocal = new Intl.DateTimeFormat('es-PE', { timeZone: PERU, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 const diaCorto = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeric' })
 const diaCompleto = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -174,8 +174,8 @@ export function CronogramaActividades() {
           <div className={styles.detail}><strong>{titulo(detalle)}</strong><StatusBadge estado={detalle.estado} /><p>{detalle.cliente_nombre || 'Sin cliente'} · {tramo(detalle)}</p>{detalle.descripcion && detalle.descripcion !== titulo(detalle) && <p>{detalle.descripcion}</p>}</div>
         </section>}
         <section className={styles.jornada + ' ' + styles.panel}>
-          <div className={styles.asideHeading}><span className={styles.asideIcon}><BriefcaseBusiness size={18} /></span><div><h3>Mi jornada laboral</h3><p>Progreso de hoy · {diaCorto.format(fecha(hoy))}</p></div><span className={styles.jornadaMeta}>Jornada: 8 h</span></div>
-          <div className={styles.jornadaBody}><div className={styles.jornadaRing} style={{ background: `conic-gradient(#a855f7 ${progresoHoy}%, #3b304a 0)` }}><div><strong>{horas(segundosHoy)}</strong><small>de 8 h</small></div></div><dl><div><dt><Clock3 size={15} />Registradas</dt><dd>{horas(segundosHoy)}</dd></div><div><dt><Hourglass size={15} />Por registrar</dt><dd>{horas(faltanteSegundos)}</dd></div><div><dt><List size={15} />Progreso</dt><dd className={styles.positive}>{progresoHoy}%</dd></div></dl></div>
+          <div className={styles.asideHeading}><span className={styles.asideIcon}><BriefcaseBusiness size={18} /></span><div><h3>Mi jornada laboral</h3><p>Progreso de hoy · {diaCorto.format(fecha(hoy))}</p></div><span className={styles.jornadaMeta}>Jornada: 9 h</span></div>
+          <div className={styles.jornadaBody}><div className={styles.jornadaRing} style={{ background: `conic-gradient(#a855f7 ${progresoHoy}%, #3b304a 0)` }}><div><strong>{horas(segundosHoy)}</strong><small>de 9 h</small></div></div><dl><div><dt><Clock3 size={15} />Registradas</dt><dd>{horas(segundosHoy)}</dd></div><div><dt><Hourglass size={15} />Por registrar</dt><dd>{horas(faltanteSegundos)}</dd></div><div><dt><List size={15} />Progreso</dt><dd className={styles.positive}>{progresoHoy}%</dd></div></dl></div>
           <p className={styles.jornadaNote}><Target size={16} />{faltanteSegundos ? <>Te faltan <strong>{horas(faltanteSegundos)}</strong> para completar tu jornada.</> : 'Completaste tu jornada de hoy.'}</p>
         </section>
         <section className={styles.panel + ' ' + styles.wideMobile}>
