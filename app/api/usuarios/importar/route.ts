@@ -151,14 +151,21 @@ export async function POST(request: Request) {
       }
     }
 
-    const empresaIdDeFila = (fila: FilaImportacion): number | null => conEmpresa
-      ? empresasPorNombre.get(normalizarEmpresa(String(fila.empresa_nombre ?? '')))?.id ?? null
-      : context.activa!.id
+    let direccionCompartida: { id: number; empresa_id: number } | null = null
+    const empresaIdDeFila = (fila: FilaImportacion): number | null => {
+      if (normalizarArea(String(fila.area_nombre ?? '')) === 'DIRECCION' && direccionCompartida) {
+        return direccionCompartida.empresa_id
+      }
+      return conEmpresa
+        ? empresasPorNombre.get(normalizarEmpresa(String(fila.empresa_nombre ?? '')))?.id ?? null
+        : context.activa!.id
+    }
 
     const [areaRows] = await pool.query(
       'SELECT id, nombre, empresa_id FROM areas WHERE activo = TRUE'
     )
     const areasBase = areaRows as Array<{ id: number; nombre: string; empresa_id: number }>
+    direccionCompartida = areasBase.find((area) => normalizarArea(area.nombre) === 'DIRECCION') ?? null
     if (!conEmpresa && !areasBase.some((area) => area.empresa_id === context.activa!.id)) return NextResponse.json({ error: 'No hay divisiones activas para asignar al personal.' }, { status: 400 })
     const jefeColumn = await tieneColumnaJefeArea()
 
@@ -206,6 +213,7 @@ export async function POST(request: Request) {
 
     const areaIdDeFila = (fila: FilaImportacion): number | null => {
       if (areaId !== null) return areaId
+      if (normalizarArea(String(fila.area_nombre ?? '')) === 'DIRECCION' && direccionCompartida) return direccionCompartida.id
       const empresaId = empresaIdDeFila(fila)
       if (fila.area_nombre && empresaId !== null) return areasPorNombre.get(`${empresaId}:${normalizarArea(String(fila.area_nombre))}`) ?? null
       if (fila.area_id !== undefined && fila.area_id !== null && areasPorId.get(Number(fila.area_id))?.empresa_id === empresaId) return Number(fila.area_id)
@@ -396,6 +404,12 @@ export async function POST(request: Request) {
                     [areaIdFila, ...clientesIds, areaAnterior]
                   )
                 }
+                // Los tipos propios del área conservan sus IDs para que las
+                // actividades históricas sigan apuntando al mismo registro.
+                await conn.query(
+                  'UPDATE tipos_actividad SET area_id = ? WHERE area_id = ? AND es_general = FALSE',
+                  [areaIdFila, areaAnterior]
+                )
                 await conn.query(
                   'UPDATE proyectos SET empresa_id = ? WHERE cliente_id IS NULL AND jefe_id = ? AND empresa_id = ?',
                   [empresaIdDeFila(f), existente.id, empresaAnterior]

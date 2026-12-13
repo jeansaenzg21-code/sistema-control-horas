@@ -22,7 +22,7 @@ export async function PUT(request: Request) {
   const user = await getUserFromRequest(request)
   const token = tokenDeRequest(request)
   if (!user || !token) return NextResponse.json({ error: 'Tu sesión no está disponible. Vuelve a iniciar sesión.' }, { status: 401 })
-  if (!esAdministrador(user)) return NextResponse.json({ error: 'Solo un administrador puede cambiar de empresa.' }, { status: 403 })
+  if (!esAdministrador(user) && user.rol !== 'SOCIO') return NextResponse.json({ error: 'No tienes acceso para cambiar de empresa.' }, { status: 403 })
   const body = await request.json().catch(() => ({})) as { empresa_id?: unknown }
   const empresaId = Number(body.empresa_id)
   if (!Number.isSafeInteger(empresaId) || empresaId <= 0) return NextResponse.json({ error: 'Selecciona una empresa válida.' }, { status: 400 })

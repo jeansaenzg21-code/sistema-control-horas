@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import pool from '@/lib/db'
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise'
-import { esAdministrador, esJefeDeArea } from '@/lib/permisos'
+import { esAdministrador, esJefeDeArea, esSocio } from '@/lib/permisos'
 import { leerJson } from '@/lib/validacion/leer-json'
 import { esquemaProyecto } from '@/lib/validacion/proyectos'
 import {
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'La gestión de proyectos no está disponible: la base de datos no está actualizada. Contacta al administrador del sistema.' }, { status: 503 })
     }
 
-    const admin = esAdministrador(context.user)
+    const admin = esAdministrador(context.user) || esSocio(context.user)
     const condiciones = ['p.empresa_id = ?', 'p.activo = TRUE']
     const params: Array<number> = [context.empresaId]
     if (!admin) {

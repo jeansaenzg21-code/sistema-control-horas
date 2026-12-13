@@ -26,6 +26,13 @@ export async function eliminarUsuarioCompleto(
   usuarioId: number,
   adminId: number
 ): Promise<void> {
+  const [historico] = await conexion.query<RowDataPacket[]>(
+    'SELECT id FROM actividades WHERE usuario_id = ? LIMIT 1 FOR UPDATE',
+    [usuarioId]
+  )
+  if (historico.length > 0) {
+    throw new Error('No se puede eliminar físicamente una cuenta con actividades registradas.')
+  }
   await eliminarObservaciones(
     conexion,
     `usuario_destino_id = ? OR autor_id = ?

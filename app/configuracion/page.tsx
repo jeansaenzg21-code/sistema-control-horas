@@ -10,6 +10,7 @@ import { SettingsCompany } from '@/components/settings-company'
 import { SettingsAdmins } from '@/components/settings-admins'
 import { SettingsJefes } from '@/components/settings-jefes'
 import { SettingsSocios } from '@/components/settings-socios'
+import { SettingsDirectorio } from '@/components/settings-directorio'
 import { SettingsUsuariosArea } from '@/components/settings-usuarios-area'
 import { SettingsProfile } from '@/components/settings-profile'
 import { ThemeToggle } from '@/components/theme-toggle'
@@ -24,6 +25,9 @@ const empresa: Seccion[] = [
   { id: 'empresa', etiqueta: 'Empresas', Icono: Globe, Contenido: SettingsCompanies },
   { id: 'admins', etiqueta: 'Administradores', Icono: ShieldCheck, Contenido: SettingsAdmins },
   { id: 'jefes', etiqueta: 'Jefes de área', Icono: UserRound, Contenido: SettingsJefes },
+]
+const globales: Seccion[] = [
+  { id: 'directorio', etiqueta: 'Directorio', Icono: Users, Contenido: SettingsDirectorio },
   { id: 'socios', etiqueta: 'Socios', Icono: Eye, Contenido: SettingsSocios },
 ]
 const perfil: Seccion = { id: 'perfil', etiqueta: 'Mi perfil', Icono: User, Contenido: SettingsProfile }
@@ -35,8 +39,8 @@ export default function Configuracion() {
   const esAdmin = usuario?.rol === 'admin'
   const esJefeArea = usuario?.rol === 'jefe_area'
   const esSocio = usuario?.rol === 'socio'
-  const secciones = esAdmin ? [perfil, ...empresa]
-    : esSocio ? [perfil, ...empresa.map((seccion) => seccion.id === 'empresa' ? { ...seccion, Contenido: SettingsCompany } : seccion)]
+  const secciones = esAdmin ? [perfil, ...empresa, ...globales]
+    : esSocio ? [perfil, ...empresa.map((seccion) => seccion.id === 'empresa' ? { ...seccion, Contenido: SettingsCompany } : seccion), globales[1]]
       : esJefeArea ? [equipo, perfil] : [perfil]
   const actual = secciones.find(({ id }) => id === pestana) ?? secciones[0]
   const Contenido = actual.Contenido

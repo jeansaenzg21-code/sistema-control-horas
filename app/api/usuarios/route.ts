@@ -203,13 +203,15 @@ export async function POST(request: Request) {
     let areaSolicitada: number | null = null
     if (!esRolAdmin) {
       const [areaRows] = await pool.query(
-        'SELECT id FROM areas WHERE empresa_id = ? AND activo = TRUE ORDER BY id',
-        [context.empresaId]
+        rolDb === 'SOCIO' && adminUsuario
+          ? 'SELECT id FROM areas WHERE activo = TRUE ORDER BY id'
+          : 'SELECT id FROM areas WHERE empresa_id = ? AND activo = TRUE ORDER BY id',
+        rolDb === 'SOCIO' && adminUsuario ? [] : [context.empresaId]
       )
       const areas = areaRows as Array<{ id: number }>
       areaSolicitada = area_id ? Number(area_id) : areas[0]?.id
       if (!areaSolicitada || !areas.some((area) => area.id === areaSolicitada)) {
-        return NextResponse.json({ error: 'La división indicada no pertenece a la empresa activa.' }, { status: 400 })
+        return NextResponse.json({ error: 'Selecciona una división activa.' }, { status: 400 })
       }
     }
 

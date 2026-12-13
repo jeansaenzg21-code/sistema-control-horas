@@ -4,7 +4,6 @@ import type { PoolConnection, ResultSetHeader, RowDataPacket } from 'mysql2/prom
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
 import { esAdmin } from '@/lib/excepciones'
 import { esJefeDeArea, esSocio } from '@/lib/permisos'
-import { eliminarAreaCompleta } from '@/lib/eliminacion-registros'
 
 async function getContextoActivo(request: Request) {
   const user = await getUserFromRequest(request)
@@ -310,7 +309,27 @@ export async function DELETE(request: Request) {
 
     conexion = await pool.getConnection()
     await conexion.beginTransaction()
-    await eliminarAreaCompleta(conexion, areaId, context.empresaId, context.user.id)
+    const [referencias] = await conexion.query<RowDataPacket[]>(
+      `SELECT
+         (SELECT COUNT(*) FROM usuarios WHERE area_id = ?) AS usuarios,
+         (SELECT COUNT(*) FROM clientes WHERE area_id = ?) AS clientes,
+         (SELECT COUNT(*) FROM tipos_actividad WHERE area_id = ?) AS actividades,
+         (SELECT COUNT(*) FROM proyecto_areas WHERE area_id = ?) AS proyectos,
+         (SELECT COUNT(*) FROM socios_areas WHERE area_id = ?) AS socios`,
+      [areaId, areaId, areaId, areaId, areaId]
+    )
+    const vinculados = referencias[0]
+    const pendientes = Object.entries(vinculados)
+      .filter(([, total]) => Number(total) > 0)
+      .map(([tipo, total]) => `${total} ${tipo}`)
+    if (pendientes.length > 0) {
+      await conexion.rollback()
+      return NextResponse.json(
+        { error: `La división aún tiene ${pendientes.join(', ')} vinculados. Trasládalos antes de eliminarla.` },
+        { status: 409 }
+      )
+    }
+    await conexion.query('DELETE FROM areas WHERE id = ? AND empresa_id = ?', [areaId, context.empresaId])
     await conexion.commit()
     conexion.release()
     conexion = null

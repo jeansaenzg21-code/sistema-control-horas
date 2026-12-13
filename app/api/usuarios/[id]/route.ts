@@ -97,14 +97,15 @@ async function soportaRol(rol: string): Promise<boolean> {
   return tipo.toUpperCase().includes(rol)
 }
 
-async function getUsuarioDeEmpresa(id: number, empresaId: number) {
+async function getUsuarioDeEmpresa(id: number, empresaId: number, incluirSociosGlobales = false) {
   // Los administradores tienen area_id NULL y no cuelgan de ninguna empresa por
   // área. Se incluyen para que otro administrador pueda editarlos o eliminarlos.
   const [rows] = await pool.query(
     `${seleccionarUsuario(await tieneColumnasTrainee())}
       WHERE u.id = ?
-        AND (a.empresa_id = ? OR (u.area_id IS NULL AND u.rol IN ('ADMINISTRACION', 'ADMIN')))`,
-    [id, empresaId]
+        AND (a.empresa_id = ? OR (u.area_id IS NULL AND u.rol IN ('ADMINISTRACION', 'ADMIN'))
+             OR (? = 1 AND u.rol = 'SOCIO'))`,
+    [id, empresaId, incluirSociosGlobales ? 1 : 0]
   )
   return (rows as Array<Record<string, unknown>>)[0] || null
 }
@@ -125,11 +126,11 @@ export async function PUT(
       return NextResponse.json({ error: 'Usuario no válido.' }, { status: 400 })
     }
 
-    const usuarioObjetivo = await getUsuarioDeEmpresa(id, context.empresaId)
+    const adminUsuario = esAdmin(context.user)
+    const usuarioObjetivo = await getUsuarioDeEmpresa(id, context.empresaId, adminUsuario)
     if (!usuarioObjetivo && context.user.id !== id) {
       return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404 })
     }
-    const adminUsuario = esAdmin(context.user)
     const jefeUsuario = esJefeDeArea(context.user)
     if (!adminUsuario && !jefeUsuario && context.user.id !== id) {
       return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
@@ -202,9 +203,12 @@ export async function PUT(
     }
     if (area_id != null && adminUsuario && !esAdminNuevo) {
       const nuevoArea = Number(area_id)
+      const socioDestino = rolNuevo === 'SOCIO' || String(usuarioObjetivo?.rol) === 'SOCIO'
       const [areas] = await pool.query(
-        'SELECT id FROM areas WHERE id = ? AND empresa_id = ? AND activo = TRUE',
-        [nuevoArea, context.empresaId]
+        socioDestino
+          ? 'SELECT id FROM areas WHERE id = ? AND activo = TRUE'
+          : 'SELECT id FROM areas WHERE id = ? AND empresa_id = ? AND activo = TRUE',
+        socioDestino ? [nuevoArea] : [nuevoArea, context.empresaId]
       )
       if ((areas as unknown[]).length === 0) {
         return NextResponse.json({ error: 'La división no pertenece a la empresa activa.' }, { status: 400 })
@@ -357,6 +361,18 @@ export async function DELETE(
           { status: 409 },
         )
       }
+    }
+
+    // Una cuenta con horas registradas no puede borrarse físicamente: sus
+    // actividades y el avance de jornada deben sobrevivir a cambios de empresa.
+    const [horasHistoricas] = await pool.query<RowDataPacket[]>(
+      'SELECT COUNT(*) AS total FROM actividades WHERE usuario_id = ?', [id]
+    )
+    if (Number(horasHistoricas[0]?.total ?? 0) > 0) {
+      return NextResponse.json(
+        { error: 'Esta persona tiene actividades registradas. Desactiva la cuenta para conservar su historial.' },
+        { status: 409 }
+      )
     }
 
     conexion = await pool.getConnection()

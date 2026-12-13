@@ -32,6 +32,10 @@ function normalizarBusqueda(texto: string): string {
     .toLocaleLowerCase('es')
 }
 
+function esDireccionCompartida(nombre: string): boolean {
+  return normalizarBusqueda(nombre.trim()) === 'direccion'
+}
+
 export function SettingsAreas() {
   const { areas, cargando, error: errorAreas, crearArea, actualizarArea, eliminarArea } = useAreas()
   const { usuarios, usuario: actual, cargarUsuarios } = useAuth()
@@ -68,6 +72,7 @@ export function SettingsAreas() {
     const terminos = consulta.split(/\s+/).filter(Boolean)
     return usuarios
       .filter((u) => u.rol === 'personal' || u.rol === 'supervisor' || u.rol === 'socio')
+      .filter((u) => !esDireccionCompartida(areas.find((a) => a.id === u.area_id)?.nombre ?? u.area_nombre ?? ''))
       .filter((u) => {
         const areaUsuario = areas.find((a) => a.id === u.area_id)
         const texto = normalizarBusqueda(
@@ -534,7 +539,7 @@ export function SettingsAreas() {
 
       {!busquedaGeneral.trim() && (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-         {areas.map((area) => {
+         {areas.filter((area) => !esDireccionCompartida(area.nombre)).map((area) => {
            const countUsuarios = usuarios.filter((u) => u.area_id === area.id && (u.rol === 'personal' || u.rol === 'supervisor' || u.rol === 'socio') && !u.es_trainee).length
            return (
             <div key={area.id} className={`flex flex-col rounded-xl border border-border bg-card p-3.5 ${area.activo ? '' : 'opacity-75'}`}>

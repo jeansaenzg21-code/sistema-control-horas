@@ -97,6 +97,14 @@ export async function POST(request: Request) {
   const hash = accion === 'eliminar' || (accion === 'editar' && !password)
     ? null
     : await hashearPassword(passwordParaHash)
+  if (accion === 'eliminar') {
+    const [historico] = await pool.query<RowDataPacket[]>(
+      'SELECT COUNT(*) AS total FROM actividades WHERE usuario_id = ?', [usuarioId]
+    )
+    if (Number(historico[0]?.total ?? 0) > 0) {
+      return error('Este trainee tiene actividades registradas. Desactiva la cuenta para conservar su historial.', 409)
+    }
+  }
   const db = await pool.getConnection()
   let confirmada = false
   try {

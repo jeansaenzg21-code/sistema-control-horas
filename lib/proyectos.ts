@@ -1,6 +1,6 @@
 import pool from './db'
 import { getEmpresaContext, getUserFromRequest, type SessionUser } from './auth'
-import { esAdministrador, esJefeDeArea } from './permisos'
+import { esAdministrador, esJefeDeArea, esSocio } from './permisos'
 
 export function normalizarFechaSQL(valor: unknown): string | null {
   if (valor == null || valor === '') return null
@@ -107,7 +107,7 @@ export async function obtenerProyectoRow(id: number, empresaId: number): Promise
 }
 
 export async function puedeAccederProyecto(user: SessionUser, proyectoId: number, empresaId: number): Promise<boolean> {
-  if (esAdministrador(user)) {
+  if (esAdministrador(user) || esSocio(user)) {
     return Boolean(await obtenerProyectoRow(proyectoId, empresaId))
   }
   const [rows] = await pool.query(

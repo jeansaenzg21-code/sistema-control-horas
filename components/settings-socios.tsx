@@ -14,8 +14,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Eye, Pencil, Plus } from 'lucide-react'
 import { useAuth, type Usuario } from '@/lib/auth-context'
-import { useAreas } from '@/lib/areas-context'
 import { opcionesApi } from '@/lib/api-cliente'
+
+interface DivisionSocio { id: number; empresa_id: number; nombre: string; empresa_nombre: string; activo: boolean }
+type Socio = Pick<Usuario, 'id' | 'nombre' | 'correo' | 'usuario' | 'cargo' | 'area_id' | 'activo' | 'area_nombre'> & { empresa_nombre: string; area_secundaria_id: number | null }
 
 interface FormularioSocio {
   nombre: string
@@ -29,7 +31,8 @@ interface FormularioSocio {
 
 export function SettingsSocios() {
   const { usuarios, usuario: actual, cargarUsuarios } = useAuth()
-  const { areas } = useAreas()
+  const [areas, setAreas] = useState<DivisionSocio[]>([])
+  const [socios, setSocios] = useState<Socio[]>([])
   const [cargando, setCargando] = useState<number | null>(null)
   const [formularioAbierto, setFormularioAbierto] = useState(false)
   const [editandoId, setEditandoId] = useState<number | null>(null)
@@ -41,15 +44,16 @@ export function SettingsSocios() {
   const [areasSecundarias, setAreasSecundarias] = useState<Record<number, number>>({})
   const [confirmar, setConfirmar] = useState<{ usuarioExistente: { id: number; nombre: string } } | null>(null)
 
-  const socios = usuarios.filter((u) => u.rol === 'socio')
   const inputClase = 'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50'
   const divisiones = areas.filter((a) => a.activo || a.id === Number(formulario.area_id))
   const cargarAreasSecundarias = useCallback(async () => {
     if (actual?.rol !== 'admin') return
     const res = await fetch('/api/socios/areas', opcionesApi())
-    const datos = await res.json().catch(() => ({}))
+    const datos = await res.json().catch(() => ({})) as { error?: string; areas?: DivisionSocio[]; socios?: Socio[] }
     if (!res.ok) throw new Error(datos.error || 'No se pudieron cargar las áreas de los socios.')
-    setAreasSecundarias(Object.fromEntries((datos as Array<{ usuario_id: number; area_id: number }>).map((fila) => [fila.usuario_id, fila.area_id])))
+    setAreas(datos.areas ?? [])
+    setSocios(datos.socios ?? [])
+    setAreasSecundarias(Object.fromEntries((datos.socios ?? []).filter((socio) => socio.area_secundaria_id != null).map((socio) => [socio.id, Number(socio.area_secundaria_id)])))
   }, [actual?.rol])
 
   useEffect(() => { void cargarAreasSecundarias().catch((fallo) => setError(fallo instanceof Error ? fallo.message : 'No se pudieron cargar las áreas de socios.')) }, [cargarAreasSecundarias])
@@ -68,7 +72,7 @@ export function SettingsSocios() {
     setConfirmar(null)
   }
 
-  const editarSocio = (socio: Usuario) => {
+  const editarSocio = (socio: Socio) => {
     setEditandoId(socio.id)
     setFormulario({
       nombre: socio.nombre,
@@ -388,7 +392,7 @@ export function SettingsSocios() {
                 >
                   <option value="">Selecciona una división...</option>
                   {divisiones.map((a) => (
-                    <option key={a.id} value={String(a.id)}>{a.nombre}</option>
+                    <option key={a.id} value={String(a.id)}>{a.empresa_nombre} · {a.nombre}</option>
                   ))}
                 </select>
                 <p className="mt-1.5 text-xs text-muted-foreground">
@@ -399,7 +403,7 @@ export function SettingsSocios() {
                 <label className="mb-1.5 block text-sm font-medium text-foreground">Segunda división (opcional)</label>
                 <select value={formulario.area_secundaria_id} onChange={(e) => manejarCambio('area_secundaria_id', e.target.value)} className={inputClase} name="socio_area_secundaria">
                   <option value="">Solo la división principal</option>
-                  {areas.filter((a) => a.id !== Number(formulario.area_id) && (a.activo || a.id === Number(formulario.area_secundaria_id))).map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+                  {areas.filter((a) => a.id !== Number(formulario.area_id) && (a.activo || a.id === Number(formulario.area_secundaria_id))).map((a) => <option key={a.id} value={a.id}>{a.empresa_nombre} · {a.nombre}</option>)}
                 </select>
               </div>
             </div>
@@ -459,7 +463,7 @@ export function SettingsSocios() {
                       )}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {u.usuario}{u.area_nombre ? ` · ${u.area_nombre}` : ''}{areasSecundarias[u.id] ? ` · ${areas.find((area) => area.id === areasSecundarias[u.id])?.nombre ?? 'Segunda división'}` : ''}
+                      {u.usuario}{u.area_nombre ? ` · ${u.empresa_nombre} / ${u.area_nombre}` : ''}{areasSecundarias[u.id] ? ` · ${(() => { const area = areas.find((item) => item.id === areasSecundarias[u.id]); return area ? `${area.empresa_nombre} / ${area.nombre}` : 'Segunda división' })()}` : ''}
                     </p>
                   </div>
                 </div>

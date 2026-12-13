@@ -20,7 +20,7 @@ interface HeaderProps {
 }
 
 export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }: HeaderProps) {
-  const { usuario, logout, recargarContextoEmpresa, cargarUsuarios } = useAuth()
+  const { usuario, empresaActiva, empresasDisponibles, entrarEnEmpresa, logout, recargarContextoEmpresa, cargarUsuarios } = useAuth()
   const { notificaciones, noLeidas, marcarLeida, marcarTodasLeidas } = useNotificaciones()
   const rolVisible = usuario?.rol === 'admin' ? 'Administrador'
     : usuario?.rol === 'jefe_area' ? 'Jefe de área'
@@ -31,6 +31,7 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
   const [menuUsuarioAbierto, setMenuUsuarioAbierto] = useState(false)
   const [cambiandoVista, setCambiandoVista] = useState(false)
   const [errorVista, setErrorVista] = useState('')
+  const [cambiandoEmpresa, setCambiandoEmpresa] = useState(false)
   const contenedorNotifRef = useRef<HTMLDivElement>(null)
   const contenedorUsuarioRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
@@ -93,6 +94,24 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
       setErrorVista(error instanceof Error ? error.message : 'No se pudo cambiar la vista.')
     } finally {
       setCambiandoVista(false)
+    }
+  }
+
+  const cambiarEmpresa = async (empresaId: number) => {
+    if (cambiandoEmpresa || empresaId === empresaActiva?.id) return
+    setCambiandoEmpresa(true)
+    setErrorVista('')
+    try {
+      const resultado = await entrarEnEmpresa(empresaId)
+      if (!resultado.ok) throw new Error(resultado.error || 'No se pudo cambiar de empresa.')
+      await cargarUsuarios()
+      setMenuUsuarioAbierto(false)
+      router.push('/')
+      router.refresh()
+    } catch (fallo) {
+      setErrorVista(fallo instanceof Error ? fallo.message : 'No se pudo cambiar de empresa.')
+    } finally {
+      setCambiandoEmpresa(false)
     }
   }
 
@@ -223,6 +242,16 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
               </div>
 
               <div className="p-1">
+                {usuario.rol === 'socio' && empresasDisponibles.length > 1 && (
+                  <div className="px-3 py-2">
+                    <label htmlFor="socio-empresa" className="mb-1 block text-xs text-muted-foreground">Empresa</label>
+                    <select id="socio-empresa" value={empresaActiva?.id ?? ''} disabled={cambiandoEmpresa}
+                      onChange={(evento) => void cambiarEmpresa(Number(evento.target.value))}
+                      className="w-full rounded-lg border border-border bg-background px-2 py-2 text-sm text-foreground">
+                      {empresasDisponibles.map((empresa) => <option key={empresa.id} value={empresa.id}>{empresa.nombre}</option>)}
+                    </select>
+                  </div>
+                )}
                 {usuario.vista_admin_disponible && <button
                   type="button"
                   disabled={cambiandoVista}

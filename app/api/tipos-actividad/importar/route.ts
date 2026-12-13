@@ -84,11 +84,8 @@ export async function POST(request: Request) {
       }
 
       const actividades = Array.isArray(seccion.actividades) ? seccion.actividades : []
-      // Una sección sin actividades NUNCA llega a la desactivación. Si llegara,
-      // el paso final desactivaría todo el catálogo del área, porque nada
-      // estaría en `tocados`: un archivo mal leído, una hoja vacía o un payload
-      // recortado convertían un error de lectura en la pérdida del catálogo
-      // entero. Ante la duda no se toca nada y se avisa.
+      // Una sección vacía no aporta actividades y puede deberse a una lectura
+      // incompleta del Excel. Se informa sin modificar el catálogo existente.
       if (actividades.length === 0) {
         errores.push({ area: nombreArea, detalle: 'La sección no trae actividades. Su catálogo no se ha tocado.' })
         continue
@@ -175,7 +172,6 @@ export async function POST(request: Request) {
         let creadas = 0
         let actualizadas = 0
         let conUso = 0
-        const tocados = new Set<number>()
 
         for (const [indice, actividad] of actividades.entries()) {
           const nombre = nombres[indice]
@@ -190,39 +186,20 @@ export async function POST(request: Request) {
               'UPDATE tipos_actividad SET nombre = ?, codigo = ?, activo = TRUE, es_general = FALSE WHERE id = ?',
               [nombre, codigo, existenteId]
             )
-            tocados.add(existenteId)
             actualizadas += 1
             if (porId.get(existenteId)!.usos > 0) conUso += 1
           } else {
-            const [insertado] = await conn.query(
+            await conn.query(
               'INSERT INTO tipos_actividad (nombre, codigo, area_id, es_general, activo) VALUES (?, ?, ?, FALSE, TRUE)',
               [nombre, codigo, area.id]
             )
-            tocados.add(Number((insertado as { insertId: number }).insertId))
             creadas += 1
           }
         }
 
-        // Lo que quede en el área y no venga del archivo se desactiva, no se
-        // borra: `actividades.tipo_actividad_id` es ON DELETE RESTRICT y estas
-        // filas pueden tener horas imputadas. Desactivarlas saca la opción del
-        // desplegable de nuevas horas sin tocar el historial.
-        const candidatos = previas.filter((tipo) => !tocados.has(tipo.id)).map((tipo) => tipo.id)
-        let desactivadas = 0
-        if (candidatos.length > 0) {
-          // `activo = TRUE` en el WHERE para que el contador diga cuántas se
-          // apagaron de verdad. Sin él, reimportar el mismo archivo informaría
-          // otra vez de todas las que ya estaban apagadas, y ese número se
-          // lee como "229 actividades se quedaron sin opciones".
-          const [desactivado] = await conn.query(
-            `UPDATE tipos_actividad SET activo = FALSE
-              WHERE activo = TRUE
-                AND id IN (${candidatos.map(() => '?').join(', ')})`,
-            candidatos
-          )
-          desactivadas = (desactivado as { affectedRows: number }).affectedRows
-          conUso += previas.filter((tipo) => !tocados.has(tipo.id) && tipo.usos > 0).length
-        }
+        // La nueva base agrega y actualiza actividades, sin desactivar las ausentes.
+        // Podrían seguir en uso o conservar horas históricas de otra empresa.
+        const desactivadas = 0
 
         await conn.commit()
         resultados.push({ area: area.nombre, area_id: area.id, creadas, actualizadas, desactivadas, conUso })

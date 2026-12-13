@@ -23,15 +23,23 @@ export async function GET(request: Request) {
     const contexto = await acceso(request)
     if (!contexto) return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
     if (!(await tablaDisponible())) return NextResponse.json({ error: 'Falta aplicar la migración sql/002-socios-areas.sql.' }, { status: 503 })
-    const [filas] = await pool.query<RowDataPacket[]>(
-      `SELECT sa.usuario_id, sa.area_id FROM socios_areas sa
-       JOIN usuarios u ON u.id = sa.usuario_id
-       JOIN areas primaria ON primaria.id = u.area_id
-       JOIN areas secundaria ON secundaria.id = sa.area_id
-       WHERE u.rol = 'SOCIO' AND primaria.empresa_id = ? AND secundaria.empresa_id = ?`,
-      [contexto.empresaId, contexto.empresaId]
+    const [areas] = await pool.query<RowDataPacket[]>(
+      `SELECT a.id, a.empresa_id, a.nombre, a.activo, e.nombre AS empresa_nombre
+       FROM areas a JOIN empresa e ON e.id = a.empresa_id
+       ORDER BY e.nombre, a.nombre`
     )
-    return NextResponse.json(filas, { headers: { 'Cache-Control': 'no-store' } })
+    const [socios] = await pool.query<RowDataPacket[]>(
+      `SELECT u.id, u.nombre, COALESCE(u.correo, '') AS correo, u.usuario,
+              COALESCE(u.cargo, '') AS cargo, u.area_id, u.activo,
+              a.nombre AS area_nombre, e.nombre AS empresa_nombre,
+              sa.area_id AS area_secundaria_id
+       FROM usuarios u
+       LEFT JOIN areas a ON a.id = u.area_id
+       LEFT JOIN empresa e ON e.id = a.empresa_id
+       LEFT JOIN socios_areas sa ON sa.usuario_id = u.id
+       WHERE u.rol = 'SOCIO' ORDER BY u.nombre`
+    )
+    return NextResponse.json({ areas, socios }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (fallo) {
     console.error('Error al listar las áreas de socios:', fallo)
     return NextResponse.json({ error: 'No se pudieron cargar las áreas de socios.' }, { status: 500 })
@@ -53,15 +61,15 @@ export async function PUT(request: Request) {
     try {
       await db.beginTransaction()
       const [socios] = await db.query<RowDataPacket[]>(
-        `SELECT u.area_id FROM usuarios u JOIN areas a ON a.id = u.area_id
-         WHERE u.id = ? AND u.rol = 'SOCIO' AND a.empresa_id = ? FOR UPDATE`,
-        [usuarioId, contexto.empresaId]
+        `SELECT u.area_id FROM usuarios u
+         WHERE u.id = ? AND u.rol = 'SOCIO' FOR UPDATE`,
+        [usuarioId]
       )
-      if (!socios.length) { await db.rollback(); return NextResponse.json({ error: 'Socio no encontrado en esta empresa.' }, { status: 404 }) }
+      if (!socios.length) { await db.rollback(); return NextResponse.json({ error: 'Socio no encontrado.' }, { status: 404 }) }
       if (secundariaId !== null) {
         if (Number(socios[0].area_id) === secundariaId) { await db.rollback(); return NextResponse.json({ error: 'La segunda división debe ser distinta de la principal.' }, { status: 400 }) }
-        const [areas] = await db.query<RowDataPacket[]>('SELECT id FROM areas WHERE id = ? AND empresa_id = ? AND activo = TRUE', [secundariaId, contexto.empresaId])
-        if (!areas.length) { await db.rollback(); return NextResponse.json({ error: 'La segunda división no está activa en esta empresa.' }, { status: 400 }) }
+        const [areas] = await db.query<RowDataPacket[]>('SELECT id FROM areas WHERE id = ? AND activo = TRUE', [secundariaId])
+        if (!areas.length) { await db.rollback(); return NextResponse.json({ error: 'La segunda división no está activa.' }, { status: 400 }) }
       }
       await db.query('DELETE FROM socios_areas WHERE usuario_id = ?', [usuarioId])
       if (secundariaId !== null) await db.query('INSERT INTO socios_areas (usuario_id, area_id) VALUES (?, ?)', [usuarioId, secundariaId])
