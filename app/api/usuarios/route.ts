@@ -98,6 +98,10 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url)
+    if (searchParams.get('alcance') === 'global' && esAdmin(context.user)) {
+      const [rows] = await pool.query(`${seleccionarUsuarios(await tieneColumnasTrainee())} ORDER BY u.nombre`)
+      return NextResponse.json(rows)
+    }
     if (searchParams.get('buscar_personal_entre_areas') === '1') {
       if (!esAdmin(context.user) && !esJefeDeArea(context.user)) {
         return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })

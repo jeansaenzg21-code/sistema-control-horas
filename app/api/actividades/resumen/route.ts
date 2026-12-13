@@ -78,8 +78,9 @@ export async function GET(request: Request) {
       }
     }
 
-    const where: string[] = ['ar.empresa_id = ?']
-    const params: Array<string | number> = [context.activa.id]
+    const global = searchParams.get('alcance') === 'global' && esAdministrador(user)
+    const where: string[] = global ? [] : ['ar.empresa_id = ?']
+    const params: Array<string | number> = global ? [] : [context.activa.id]
 
     if (usuarioId != null) {
       where.push('a.usuario_id = ?')
@@ -111,7 +112,7 @@ export async function GET(request: Request) {
       INNER JOIN usuarios u ON u.id = a.usuario_id
       INNER JOIN areas ar ON ar.id = u.area_id
       ${PAUSAS}
-      WHERE ${where.join(' AND ')}`
+      WHERE ${where.length ? where.join(' AND ') : '1 = 1'}`
     // Sin interrogantes a proposito: si esta expresion llevara un `?`, recorreria
     // una posicion de `params` y desplazaria los filtros de fecha y de usuario.
     const cargo = "COALESCE(NULLIF(u.cargo, ''), 'Sin cargo')"

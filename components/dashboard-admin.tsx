@@ -35,10 +35,10 @@ const ROLES_COLABORADOR = ['personal', 'jefe_area']
  * totales. Los agregados globales del endpoint incluyen Dirección y Gerencia
  * (si tuvieran actividad), así que no sirven tal cual para el panel.
  */
-function filtrarResumen(raw: Resumen | null): Resumen | null {
+function filtrarResumen(raw: Resumen | null, incluirTodas = false): Resumen | null {
   if (!raw) return null
-  const porArea = (raw.por_area ?? []).filter((fila) => esAreaAnalizable(fila.area_nombre))
-  const porUsuario = raw.por_usuario.filter((fila) => esAreaAnalizable(fila.area_nombre))
+  const porArea = (raw.por_area ?? []).filter((fila) => incluirTodas || esAreaAnalizable(fila.area_nombre))
+  const porUsuario = raw.por_usuario.filter((fila) => incluirTodas || esAreaAnalizable(fila.area_nombre))
   if (!raw.por_area) return { ...raw, por_usuario: porUsuario }
   const numero = (valor: unknown) => Number(valor) || 0
   return {
@@ -54,9 +54,9 @@ function filtrarResumen(raw: Resumen | null): Resumen | null {
   }
 }
 
-function filtrarCumplimiento(raw: Cumplimiento | null): Cumplimiento | null {
+function filtrarCumplimiento(raw: Cumplimiento | null, incluirTodas = false): Cumplimiento | null {
   if (!raw || !Array.isArray(raw.colaboradores)) return raw
-  const colaboradores = raw.colaboradores.filter((fila) => esAreaAnalizable(fila.area_nombre))
+  const colaboradores = raw.colaboradores.filter((fila) => incluirTodas || esAreaAnalizable(fila.area_nombre))
   const diasExigibles = colaboradores.reduce((total, fila) => total + Number(fila.exigibles ?? 0), 0)
   const diasReportados = colaboradores.reduce((total, fila) => total + Number(fila.reportados ?? 0), 0)
   return {
@@ -77,7 +77,18 @@ function filtrarCumplimiento(raw: Cumplimiento | null): Cumplimiento | null {
 
 export function DashboardAdministrador() {
   const { usuarios, cargarUsuarios, usuario, empresaActiva } = useAuth()
-  const carteraQuery = useCartera()
+  const global = usuario?.rol === 'admin'
+  const carteraQuery = useCartera(global)
+  const usuariosGlobales = useQuery<Usuario[]>({
+    queryKey: ['dashboard-usuarios-globales', usuario?.id],
+    enabled: Boolean(global && usuario),
+    queryFn: async () => {
+      const respuesta = await fetch('/api/usuarios?alcance=global', opcionesApi())
+      if (!respuesta.ok) throw new Error('No se pudo cargar el personal de todas las empresas.')
+      const filas = await respuesta.json() as Usuario[]
+      return filas.map((fila) => ({ ...fila, rol: fila.rol.toLowerCase() }))
+    },
+  })
   const cartera = carteraQuery.data
   const [hasta, setHasta] = useState(() => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima' }).format(new Date()))
   const [desde, setDesde] = useState(() => {
@@ -91,10 +102,11 @@ export function DashboardAdministrador() {
     if (usuarios.length === 0) void cargarUsuarios()
   }, [usuarios.length, cargarUsuarios])
   const dashboardQuery = useQuery({
-    queryKey: ['dashboard-admin', empresaActiva?.id, usuario?.id, desde, hasta],
+    queryKey: ['dashboard-admin', global ? 'global' : empresaActiva?.id, usuario?.id, desde, hasta],
     enabled: Boolean(empresaActiva && usuario),
     queryFn: async () => {
       const qs = new URLSearchParams({ facturabilidad: 'registrada' })
+      if (global) qs.set('alcance', 'global')
       if (desde && hasta) {
         qs.set('desde', desde)
         qs.set('hasta', hasta)
@@ -107,11 +119,11 @@ export function DashboardAdministrador() {
       const mesCierre = (hasta || new Date().toISOString().slice(0, 10)).slice(0, 7)
       const desdeCumplimiento = desde && desde.slice(0, 7) === mesCierre ? desde : `${mesCierre}-01`
       const [a, r, rp, cu, ap] = await Promise.all([
-        fetch('/api/areas', opcionesApi()).then((x) => x.ok ? x.json() : null),
+        fetch(global ? '/api/areas?alcance=global' : '/api/areas', opcionesApi()).then((x) => x.ok ? x.json() : null),
         fetch(`/api/actividades/resumen?${qs}`, opcionesApi()).then((x) => x.ok ? x.json() : null),
-        fetchPrevio(desde, hasta),
-        fetch(`/api/cumplimiento?anio=${anioF}&mes=${mesF}&desde=${desdeCumplimiento}&hasta=${hasta}`, opcionesApi()).then((x) => x.ok ? x.json() : null),
-        fetch('/api/aprobaciones', opcionesApi()).then((x) => x.ok ? x.json() : null),
+        fetchPrevio(desde, hasta, global),
+        fetch(`/api/cumplimiento?anio=${anioF}&mes=${mesF}&desde=${desdeCumplimiento}&hasta=${hasta}${global ? '&alcance=global' : ''}`, opcionesApi()).then((x) => x.ok ? x.json() : null),
+        fetch(global ? '/api/aprobaciones?alcance=global' : '/api/aprobaciones', opcionesApi()).then((x) => x.ok ? x.json() : null),
       ])
       return { a, r, rp, cu, ap, incompleto: !r || !cu || !Array.isArray(a) || !Array.isArray(ap) }
     },
@@ -120,14 +132,14 @@ export function DashboardAdministrador() {
 
   const datos = dashboardQuery.data
   const areas = useMemo<Area[]>(() => Array.isArray(datos?.a)
-    ? datos.a.filter((area: Area) => esAreaAnalizable(area.nombre))
-    : [], [datos])
-  const resumen = useMemo(() => filtrarResumen((datos?.r ?? null) as Resumen | null), [datos])
-  const resumenPrevio = useMemo(() => filtrarResumen((datos?.rp ?? null) as Resumen | null), [datos])
-  const cumplimiento = useMemo(() => filtrarCumplimiento((datos?.cu ?? null) as Cumplimiento | null), [datos])
+    ? datos.a.filter((area: Area) => global || esAreaAnalizable(area.nombre))
+    : [], [datos, global])
+  const resumen = useMemo(() => filtrarResumen((datos?.r ?? null) as Resumen | null, global), [datos, global])
+  const resumenPrevio = useMemo(() => filtrarResumen((datos?.rp ?? null) as Resumen | null, global), [datos, global])
+  const cumplimiento = useMemo(() => filtrarCumplimiento((datos?.cu ?? null) as Cumplimiento | null, global), [datos, global])
   const aprobaciones = useMemo<Aprobacion[]>(() => Array.isArray(datos?.ap)
-    ? datos.ap.filter((fila: Aprobacion) => esAreaAnalizable(fila.area_nombre))
-    : [], [datos])
+    ? datos.ap.filter((fila: Aprobacion) => global || esAreaAnalizable(fila.area_nombre))
+    : [], [datos, global])
   const cargando = dashboardQuery.isFetching || carteraQuery.isFetching
   const horasActual = resumen?.totales.horas ?? 0
   const horasPrevias = resumenPrevio?.totales.horas ?? 0
@@ -138,16 +150,16 @@ export function DashboardAdministrador() {
   const rechazadas = resumen?.por_estado?.find((e) => e.estado === 'RECHAZADA')?.registros ?? 0
   const enCurso = resumen?.por_estado?.find((e) => e.estado === 'EN_CURSO')?.registros ?? 0
   const totalEstado = aprobadas + pendientes + observados + rechazadas + enCurso
-  const listaUsuarios: Usuario[] = usuarios
+  const listaUsuarios: Usuario[] = (global ? usuariosGlobales.data ?? [] : usuarios)
     .map((persona) => ({ ...persona, area_nombre: persona.area_nombre ?? null }))
-    .filter((persona) => esAreaAnalizable(persona.area_nombre))
+    .filter((persona) => global || esAreaAnalizable(persona.area_nombre))
   const idsColaboradores = useMemo(
-    () => new Set(usuarios
+    () => new Set((global ? usuariosGlobales.data ?? [] : usuarios)
       .filter((persona) => persona.activo
         && ROLES_COLABORADOR.includes(String(persona.rol).toLowerCase())
-        && esAreaAnalizable(persona.area_nombre))
+        && (global || esAreaAnalizable(persona.area_nombre)))
       .map((persona) => persona.id)),
-    [usuarios]
+    [usuarios, usuariosGlobales.data, global]
   )
   const usuariosUnicos = useMemo(
     () => new Set((resumen?.por_usuario ?? [])
@@ -158,8 +170,8 @@ export function DashboardAdministrador() {
   const totalColaboradores = idsColaboradores.size
   const sinRegistro = Math.max(0, totalColaboradores - usuariosUnicos.size)
   const clientes = useMemo(
-    () => (cartera?.clientes ?? []).filter((cliente) => esAreaAnalizable(cliente.area_nombre)),
-    [cartera]
+    () => (cartera?.clientes ?? []).filter((cliente) => global || esAreaAnalizable(cliente.area_nombre)),
+    [cartera, global]
   )
   const clientesActivos = clientes.filter((c) => c.estado !== 'PENDIENTE').length
   const clientesRiesgo = clientes.filter((c) => c.estado === 'EN_RIESGO' || c.horasExcedidas > 0).length
@@ -344,8 +356,8 @@ export function DashboardAdministrador() {
 
     return <DashboardAdminVista
       desde={desde} hasta={hasta} onChange={(inicio, fin) => { setDesde(inicio); setHasta(fin) }}
-      reintentar={() => { void dashboardQuery.refetch(); void carteraQuery.refetch() }}
-      cargando={cargando} listo={Boolean(datos && !datos.incompleto && cartera)} error={carteraQuery.isError || dashboardQuery.isError || Boolean(dashboardQuery.data?.incompleto)}
+      reintentar={() => { void dashboardQuery.refetch(); void carteraQuery.refetch(); if (global) void usuariosGlobales.refetch() }}
+      cargando={cargando || (global && usuariosGlobales.isFetching)} listo={Boolean(datos && !datos.incompleto && cartera && (!global || usuariosGlobales.data))} error={carteraQuery.isError || dashboardQuery.isError || (global && usuariosGlobales.isError) || Boolean(dashboardQuery.data?.incompleto)}
       metricas={metricas.slice(0, 5).map((metrica, indice) => ({
         ...metrica,
         titulo: indice === 1 ? 'Cumplimiento' : metrica.titulo,
@@ -482,7 +494,7 @@ export function DashboardAdministrador() {
     </MainLayout>
   )
 }
-async function fetchPrevio(desde: string, hasta: string) {
+async function fetchPrevio(desde: string, hasta: string, global = false) {
   if (!desde || !hasta) return null
   const d = new Date(`${desde}T00:00:00`)
   const hh = new Date(`${hasta}T00:00:00`)
@@ -491,6 +503,6 @@ async function fetchPrevio(desde: string, hasta: string) {
   const fin = new Date(d); fin.setDate(fin.getDate() - 1)
   const ini = new Date(fin); ini.setDate(ini.getDate() - (dias - 1))
   const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
-  const r = await fetch(`/api/actividades/resumen?desde=${iso(ini)}&hasta=${iso(fin)}`, opcionesApi())
+  const r = await fetch(`/api/actividades/resumen?desde=${iso(ini)}&hasta=${iso(fin)}${global ? '&alcance=global' : ''}`, opcionesApi())
   return r.ok ? r.json() : null
 }

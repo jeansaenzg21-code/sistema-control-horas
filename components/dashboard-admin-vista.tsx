@@ -37,16 +37,18 @@ type Props = {
 
 export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, reintentar, error, metricas, divisiones, integrantes, cartera, estados, facturables, noFacturables, pendientes, sinRegistro, riesgo, presupuestos }: Props) {
   const { usuario, empresaActiva } = useAuth()
+  const global = usuario?.rol === 'admin'
   const [division, setDivision] = useState<number | null>(null)
   const [fechasAbiertas, setFechasAbiertas] = useState(false)
   const [rango, setRango] = useState({ desde, hasta })
   const fecha = (valor: string) => valor.split('-').reverse().join('/')
   const divisionActiva = division === null ? undefined : divisiones.find((fila) => fila.id === division)
   const horasDivision = useQuery({
-    queryKey: ['horas-periodo-division', empresaActiva?.id, usuario?.id, divisionActiva?.id, desde, hasta],
+    queryKey: ['horas-periodo-division', global ? 'global' : empresaActiva?.id, usuario?.id, divisionActiva?.id, desde, hasta],
     enabled: Boolean(divisionActiva && usuario && empresaActiva && hasta),
     queryFn: async ({ signal }) => {
       const parametros = new URLSearchParams({ area_id: String(divisionActiva?.id), desde, hasta })
+      if (global) parametros.set('alcance', 'global')
       const respuesta = await fetch(`/api/actividades/resumen?${parametros}`, opcionesApi({ signal }))
       if (!respuesta.ok) throw new Error('No se pudieron cargar las horas del período.')
       const datos = await respuesta.json() as { por_usuario: Array<{ usuario_id: number; horas: number }> }

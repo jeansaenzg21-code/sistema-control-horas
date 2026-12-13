@@ -180,7 +180,8 @@ export async function GET(request: Request) {
       return NextResponse.json(await evolucionMensual(context.activa.id))
     }
 
-    const params: (string | number)[] = [user.id, context.activa.id]
+    const global = new URL(request.url).searchParams.get('alcance') === 'global' && esAdministrador(user)
+    const params: (string | number)[] = global ? [user.id] : [user.id, context.activa.id]
     let filtroArea = ''
     if (esJefeDeArea(user) && user.area_id) {
       filtroArea = ' AND c.area_id = ?'
@@ -242,7 +243,7 @@ export async function GET(request: Request) {
                 WHERE a.cliente_id = c.id AND a.fin IS NOT NULL) AS ultima_actividad
          FROM clientes c
          INNER JOIN areas a ON a.id = c.area_id
-        WHERE c.activo = TRUE AND a.empresa_id = ?${filtroArea}
+        WHERE c.activo = TRUE${global ? '' : ' AND a.empresa_id = ?'}${filtroArea}
         ORDER BY c.nombre`,
       params
     )

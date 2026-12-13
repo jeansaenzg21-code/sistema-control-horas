@@ -31,6 +31,14 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: context.error }, { status: context.status })
     }
 
+    if (new URL(request.url).searchParams.get('alcance') === 'global' && esAdmin(context.user)) {
+      const columnaJefe = await tieneColumnaJefeArea()
+      const [rows] = await pool.query(`SELECT a.id, a.empresa_id, a.nombre, a.descripcion, a.activo,
+        ${columnaJefe ? 'a.jefe_id' : 'NULL AS jefe_id'}, (SELECT COUNT(*) FROM usuarios u WHERE u.area_id = a.id AND u.activo = TRUE) AS total_usuarios
+        FROM areas a ORDER BY a.activo DESC, a.nombre`)
+      return NextResponse.json(rows)
+    }
+
     const areaJefe = esJefeDeArea(context.user) ? context.user.area_id : null
     const filtroArea = areaJefe != null ? ' AND a.id = ?' : ''
     const filtroActivo = esAdmin(context.user) || esSocio(context.user) ? '' : ' AND a.activo = TRUE'

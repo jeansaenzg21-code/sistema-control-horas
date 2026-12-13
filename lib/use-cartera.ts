@@ -11,13 +11,13 @@ type Cartera = {
   alertas: AlertaCartera[]
 }
 
-export function useCartera() {
+export function useCartera(global = false) {
   const { usuario, empresaActiva } = useAuth()
   return useQuery({
-    queryKey: ['cartera-clientes', empresaActiva?.id, usuario?.id],
+    queryKey: ['cartera-clientes', empresaActiva?.id, usuario?.id, global],
     enabled: Boolean(empresaActiva && usuario),
     queryFn: async ({ signal }) => {
-      const respuesta = await fetch('/api/clientes/cartera', { ...opcionesApi(), signal })
+      const respuesta = await fetch(global ? '/api/clientes/cartera?alcance=global' : '/api/clientes/cartera', { ...opcionesApi(), signal })
       const cuerpo = await respuesta.json()
       if (!respuesta.ok) throw new Error(cuerpo.error ?? 'No se pudo cargar la cartera.')
       return cuerpo as Cartera

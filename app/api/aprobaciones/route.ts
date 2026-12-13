@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     if (!context.activa) return NextResponse.json({ error: 'No hay una empresa activa.' }, { status: 409 })
 
     const { searchParams } = new URL(request.url)
+    const global = searchParams.get('alcance') === 'global' && esAdministrador(user)
     const supervisorId = idValido(searchParams.get('supervisor_id'))
     const usuarioId = idValido(searchParams.get('usuario_id'))
     if (supervisorId === undefined || usuarioId === undefined) {
@@ -79,8 +80,8 @@ export async function GET(request: Request) {
       INNER JOIN areas ar ON ar.id = u.area_id
       INNER JOIN tipos_actividad ta ON ta.id = a.tipo_actividad_id
       LEFT JOIN clientes c ON c.id = a.cliente_id
-      WHERE ar.empresa_id = ? AND a.estado IN ('PENDIENTE_APROBACION', 'CORRECCION_SOLICITADA', 'APROBADA', 'RECHAZADA')`
-    const params: Array<string | number> = [context.activa.id]
+      WHERE ${global ? '' : 'ar.empresa_id = ? AND '}a.estado IN ('PENDIENTE_APROBACION', 'CORRECCION_SOLICITADA', 'APROBADA', 'RECHAZADA')`
+    const params: Array<string | number> = global ? [] : [context.activa.id]
 
     const usuarioFiltro = esPersonal(user) ? user.id : usuarioId
     if (usuarioFiltro != null) {

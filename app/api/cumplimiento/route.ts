@@ -85,6 +85,7 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url)
+    const global = searchParams.get('alcance') === 'global' && esAdmin(user)
     const anio = Number(searchParams.get('anio'))
     const mes = Number(searchParams.get('mes'))
     const usuarioIdParam = searchParams.get('usuario_id')
@@ -183,8 +184,8 @@ export async function GET(request: Request) {
         COALESCE(ar.nombre, '') AS area_nombre
        FROM usuarios u
        LEFT JOIN areas ar ON ar.id = u.area_id
-       WHERE u.rol IN ('PERSONAL', 'JEFE_AREA') AND u.activo = TRUE AND ar.empresa_id = ?`
-    const paramsColab: (string | number)[] = [context.activa.id]
+       WHERE u.rol IN ('PERSONAL', 'JEFE_AREA') AND u.activo = TRUE${global ? '' : ' AND ar.empresa_id = ?'}`
+    const paramsColab: (string | number)[] = global ? [] : [context.activa.id]
 
     if (usuarioId) {
       queryColab += ' AND u.id = ?'
@@ -209,8 +210,8 @@ export async function GET(request: Request) {
        FROM excepciones e
        LEFT JOIN usuarios eu ON eu.id = e.usuario_id
        LEFT JOIN areas ea ON ea.id = eu.area_id
-       WHERE e.fecha BETWEEN ? AND ? AND (e.usuario_id IS NULL OR ea.empresa_id = ?)`,
-      [desde, hasta, context.activa.id]
+       WHERE e.fecha BETWEEN ? AND ?${global ? '' : ' AND (e.usuario_id IS NULL OR ea.empresa_id = ?)'}`,
+      global ? [desde, hasta] : [desde, hasta, context.activa.id]
     )
     const excepciones = excRows as Array<{
       fecha: Date | string
@@ -249,8 +250,8 @@ export async function GET(request: Request) {
        INNER JOIN usuarios u ON u.id = a.usuario_id
        INNER JOIN areas ar ON ar.id = u.area_id
        LEFT JOIN clientes c ON c.id = a.cliente_id
-       WHERE ar.empresa_id = ? AND DATE_FORMAT(a.inicio, '%Y-%m-%d') BETWEEN ? AND ? AND u.rol IN ('PERSONAL', 'JEFE_AREA') AND u.activo = TRUE`
-    const paramsRegistros: (string | number)[] = [context.activa.id, desde, hasta]
+       WHERE ${global ? '' : 'ar.empresa_id = ? AND '}DATE_FORMAT(a.inicio, '%Y-%m-%d') BETWEEN ? AND ? AND u.rol IN ('PERSONAL', 'JEFE_AREA') AND u.activo = TRUE`
+    const paramsRegistros: (string | number)[] = global ? [desde, hasta] : [context.activa.id, desde, hasta]
     if (areaId) {
       registrosQuery += ' AND u.area_id = ?'
       paramsRegistros.push(areaId)
