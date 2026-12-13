@@ -201,11 +201,11 @@ export async function POST(request: Request) {
     }
 
     // El administrador administra todas las divisiones, así que no pertenece a
-    // ninguna: se guarda con area_id NULL. Los demás perfiles sí necesitan una
-    // división activa de la empresa.
+    // ninguna: se guarda con area_id NULL. Un socio también puede no pertenecer
+    // a ninguna división; el resto de perfiles necesita una división activa.
     const esRolAdmin = rolDb === 'ADMINISTRACION'
     let areaSolicitada: number | null = null
-    if (!esRolAdmin) {
+    if (!esRolAdmin && (rolDb !== 'SOCIO' || area_id != null)) {
       const [areaRows] = await pool.query(
         rolDb === 'SOCIO' && adminUsuario
           ? 'SELECT id FROM areas WHERE activo = TRUE ORDER BY id'

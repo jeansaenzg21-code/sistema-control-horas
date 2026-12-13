@@ -199,17 +199,19 @@ export async function getEmpresasDisponibles(user: SessionUser): Promise<Empresa
     return (rows as Array<Record<string, unknown>>).map(mapEmpresa)
   }
 
-  if (!user.area_id) return []
   if (user.rol === 'SOCIO') {
     const [rows] = await pool.query(
       `SELECT DISTINCT e.id, e.nombre, e.descripcion, e.pais, e.ciudad, e.logo, e.permite_salir_empresa
        FROM empresa e
-       JOIN areas a ON a.empresa_id = e.id
-       WHERE a.id = ? OR a.id IN (SELECT sa.area_id FROM socios_areas sa WHERE sa.usuario_id = ?)`,
-      [user.area_id, user.id]
+       WHERE ? IS NULL OR EXISTS (
+         SELECT 1 FROM areas a WHERE a.empresa_id = e.id
+           AND (a.id = ? OR a.id IN (SELECT sa.area_id FROM socios_areas sa WHERE sa.usuario_id = ?))
+       )`,
+      [user.area_id, user.area_id, user.id]
     )
     return (rows as Array<Record<string, unknown>>).map(mapEmpresa)
   }
+  if (!user.area_id) return []
   const [rows] = await pool.query(
     `SELECT DISTINCT e.id, e.nombre, e.descripcion, e.pais, e.ciudad, e.logo, e.permite_salir_empresa
      FROM empresa e

@@ -201,7 +201,9 @@ export async function PUT(
       }
       campos.push('rol = ?'); valores.push(rolNuevo)
     }
-    if (area_id != null && adminUsuario && !esAdminNuevo) {
+    if (area_id === null && adminUsuario && (rolNuevo === 'SOCIO' || String(usuarioObjetivo?.rol) === 'SOCIO')) {
+      campos.push('area_id = NULL')
+    } else if (area_id != null && adminUsuario && !esAdminNuevo) {
       const nuevoArea = Number(area_id)
       const socioDestino = rolNuevo === 'SOCIO' || String(usuarioObjetivo?.rol) === 'SOCIO'
       const [areas] = await pool.query(
@@ -239,7 +241,7 @@ export async function PUT(
       // ninguna y no puede colgar de un supervisor.
       campos.push('area_id = NULL')
       campos.push('supervisor_id = NULL')
-    } else if (rolNuevo != null && area_id == null && usuarioObjetivo?.area_id == null) {
+    } else if (rolNuevo != null && rolNuevo !== 'SOCIO' && area_id == null && usuarioObjetivo?.area_id == null) {
       // Al revocar el perfil de administrador hay que devolverlo a una división
       // real. Si no se indicó una, se usa la primera activa de la empresa.
       const [areasDisponibles] = await pool.query(

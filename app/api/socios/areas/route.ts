@@ -3,6 +3,7 @@ import type { RowDataPacket } from 'mysql2/promise'
 import pool from '@/lib/db'
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
 import { esAdministrador } from '@/lib/permisos'
+import { eliminarUsuarioCompleto } from '@/lib/eliminacion-registros'
 
 async function acceso(request: Request) {
   const usuario = await getUserFromRequest(request)
@@ -83,4 +84,26 @@ export async function PUT(request: Request) {
     console.error('Error al guardar las áreas del socio:', fallo)
     return NextResponse.json({ error: 'No se pudieron guardar las áreas del socio.' }, { status: 500 })
   }
+}
+
+export async function DELETE(request: Request) {
+  const admin = await getUserFromRequest(request)
+  if (!admin || !esAdministrador(admin)) return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
+  const id = Number(new URL(request.url).searchParams.get('usuario_id'))
+  if (!Number.isInteger(id) || id <= 0 || id === admin.id) return NextResponse.json({ error: 'Socio no válido.' }, { status: 400 })
+  const conexion = await pool.getConnection()
+  try {
+    await conexion.beginTransaction()
+    const [socios] = await conexion.query<RowDataPacket[]>("SELECT id FROM usuarios WHERE id = ? AND rol = 'SOCIO' FOR UPDATE", [id])
+    if (!socios.length) { await conexion.rollback(); return NextResponse.json({ error: 'Socio no encontrado.' }, { status: 404 }) }
+    const [horas] = await conexion.query<RowDataPacket[]>('SELECT id FROM actividades WHERE usuario_id = ? LIMIT 1', [id])
+    if (horas.length) { await conexion.rollback(); return NextResponse.json({ error: 'Este socio tiene actividades históricas y no puede eliminarse sin perderlas. Puedes revocar su rol.' }, { status: 409 }) }
+    await eliminarUsuarioCompleto(conexion, id, admin.id)
+    await conexion.commit()
+    return NextResponse.json({ ok: true })
+  } catch (fallo) {
+    await conexion.rollback()
+    console.error('Error al eliminar socio:', fallo)
+    return NextResponse.json({ error: 'No se pudo eliminar al socio.' }, { status: 500 })
+  } finally { conexion.release() }
 }

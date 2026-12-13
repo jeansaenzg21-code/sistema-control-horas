@@ -5,9 +5,8 @@
 // Sigue el mismo patrón que la pantalla de administradores (crear, promover,
 // revocar), con dos diferencias que no son estilísticas:
 //
-//   - Pide DIVISIÓN. Solo el administrador queda fuera de las áreas; un socio
-//     sigue necesitando una. No le da ningún permiso sobre ella: el bloqueo de
-//     escritura no depende del área.
+//   - La pertenencia a divisiones es opcional. Puede elegir hasta dos en un
+//     único control; no cambia sus permisos de escritura.
 //   - "Revocar" devuelve a `personal`, no borra nada. Un socio pasa a ver solo sus
 //     propias horas, que es lo que tenía antes de darle el rol.
 
@@ -25,8 +24,7 @@ interface FormularioSocio {
   usuario: string
   cargo: string
   password: string
-  area_id: string
-  area_secundaria_id: string
+  areas: number[]
 }
 
 export function SettingsSocios() {
@@ -38,14 +36,15 @@ export function SettingsSocios() {
   const [editandoId, setEditandoId] = useState<number | null>(null)
   const formularioRef = useRef<HTMLFormElement>(null)
   const [formulario, setFormulario] = useState<FormularioSocio>({
-    nombre: '', correo: '', usuario: '', cargo: '', password: '', area_id: '', area_secundaria_id: '',
+    nombre: '', correo: '', usuario: '', cargo: '', password: '', areas: [],
   })
   const [error, setError] = useState('')
   const [areasSecundarias, setAreasSecundarias] = useState<Record<number, number>>({})
   const [confirmar, setConfirmar] = useState<{ usuarioExistente: { id: number; nombre: string } } | null>(null)
+  const [eliminando, setEliminando] = useState<Socio | null>(null)
 
   const inputClase = 'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50'
-  const divisiones = areas.filter((a) => a.activo || a.id === Number(formulario.area_id))
+  const divisiones = areas.filter((a) => a.activo || formulario.areas.includes(a.id))
   const cargarAreasSecundarias = useCallback(async () => {
     if (actual?.rol !== 'admin') return
     const res = await fetch('/api/socios/areas', opcionesApi())
@@ -59,14 +58,14 @@ export function SettingsSocios() {
   useEffect(() => { void cargarAreasSecundarias().catch((fallo) => setError(fallo instanceof Error ? fallo.message : 'No se pudieron cargar las áreas de socios.')) }, [cargarAreasSecundarias])
 
   const guardarAreaSecundaria = async (usuarioId: number) => {
-    const res = await fetch('/api/socios/areas', opcionesApi({ method: 'PUT', body: { usuario_id: usuarioId, area_secundaria_id: formulario.area_secundaria_id ? Number(formulario.area_secundaria_id) : null } }))
+    const res = await fetch('/api/socios/areas', opcionesApi({ method: 'PUT', body: { usuario_id: usuarioId, area_secundaria_id: formulario.areas[1] ?? null } }))
     const datos = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(datos.error || 'No se pudo guardar la segunda división.')
     await cargarAreasSecundarias()
   }
 
   const limpiarFormulario = () => {
-    setFormulario({ nombre: '', correo: '', usuario: '', cargo: '', password: '', area_id: '', area_secundaria_id: '' })
+    setFormulario({ nombre: '', correo: '', usuario: '', cargo: '', password: '', areas: [] })
     setEditandoId(null)
     setError('')
     setConfirmar(null)
@@ -80,8 +79,7 @@ export function SettingsSocios() {
       usuario: socio.usuario,
       cargo: socio.cargo || '',
       password: '',
-      area_id: socio.area_id == null ? '' : String(socio.area_id),
-      area_secundaria_id: areasSecundarias[socio.id] == null ? '' : String(areasSecundarias[socio.id]),
+      areas: [socio.area_id, areasSecundarias[socio.id]].filter((id): id is number => id != null),
     })
     setConfirmar(null)
     setError('')
@@ -99,7 +97,7 @@ export function SettingsSocios() {
     try {
       const res = await fetch(`/api/usuarios/${userId}`, opcionesApi({
         method: 'PUT',
-        body: { rol: 'socio', area_id: Number(formulario.area_id) },
+        body: { rol: 'socio', area_id: formulario.areas[0] ?? null },
       }))
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -146,6 +144,21 @@ export function SettingsSocios() {
     }
   }
 
+  const eliminarSocio = async () => {
+    if (!eliminando) return
+    setCargando(eliminando.id)
+    setError('')
+    try {
+      const res = await fetch(`/api/socios/areas?usuario_id=${eliminando.id}`, opcionesApi({ method: 'DELETE' }))
+      const datos = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(datos.error || 'No se pudo eliminar al socio.')
+      await cargarAreasSecundarias()
+      await cargarUsuarios()
+      setEliminando(null)
+    } catch (fallo) { setError(fallo instanceof Error ? fallo.message : 'No se pudo eliminar al socio.') }
+    finally { setCargando(null) }
+  }
+
   const manejarGuardar = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -156,14 +169,6 @@ export function SettingsSocios() {
     }
     if (editandoId === null && !formulario.password) {
       setError('La contraseña es obligatoria.')
-      return
-    }
-    if (!formulario.area_id) {
-      setError('Selecciona la división del socio.')
-      return
-    }
-    if (formulario.area_secundaria_id && formulario.area_secundaria_id === formulario.area_id) {
-      setError('La segunda división debe ser distinta de la principal.')
       return
     }
 
@@ -200,8 +205,8 @@ export function SettingsSocios() {
         usuario: formulario.usuario.trim(),
         cargo: formulario.cargo.trim(),
       }
-      if (Number(formulario.area_id) !== socios.find((socio) => socio.id === id)?.area_id) {
-        body.area_id = Number(formulario.area_id)
+      if ((formulario.areas[0] ?? null) !== socios.find((socio) => socio.id === id)?.area_id) {
+        body.area_id = formulario.areas[0] ?? null
       }
       if (formulario.password) body.password = formulario.password
       const res = await fetch(`/api/usuarios/${id}`, opcionesApi({ method: 'PUT', body }))
@@ -232,7 +237,7 @@ export function SettingsSocios() {
           usuario: formulario.usuario,
           cargo: formulario.cargo,
           password: formulario.password,
-          area_id: Number(formulario.area_id),
+          area_id: formulario.areas[0] ?? null,
           rol: 'socio',
         },
       }))
@@ -270,6 +275,11 @@ export function SettingsSocios() {
             </p>
           </div>
         </div>
+
+        {eliminando && <div role="alertdialog" aria-label="Confirmar eliminación" className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-sm">
+          <p>¿Eliminar la cuenta de {eliminando.nombre}? Si tiene actividades históricas, la eliminación se bloqueará para conservarlas.</p>
+          <div className="mt-3 flex gap-2"><button type="button" disabled={cargando !== null} onClick={eliminarSocio} className="rounded-lg bg-rose-700 px-3 py-2 text-white disabled:opacity-50">Eliminar</button><button type="button" onClick={() => setEliminando(null)} className="rounded-lg border border-border px-3 py-2">Cancelar</button></div>
+        </div>}
       </div>
 
       <div className="rounded-xl border border-border bg-card p-6">
@@ -381,31 +391,17 @@ export function SettingsSocios() {
                   name="socio_cargo"
                 />
               </div>
-              <div className="md:col-span-2">
-                <label className="mb-1.5 block text-sm font-medium text-foreground">División principal</label>
-                <select
-                  value={formulario.area_id}
-                  onChange={(e) => manejarCambio('area_id', e.target.value)}
-                  className={inputClase}
-                  autoComplete="off"
-                  name="socio_area"
-                >
-                  <option value="">Selecciona una división...</option>
-                  {divisiones.map((a) => (
-                    <option key={a.id} value={String(a.id)}>{a.empresa_nombre} · {a.nombre}</option>
-                  ))}
-                </select>
-                <p className="mt-1.5 text-xs text-muted-foreground">
-                  Obligatoria para el perfil de socio. Las divisiones indican su pertenencia, sin ampliar sus permisos.
-                </p>
-              </div>
-              <div className="md:col-span-2">
-                <label className="mb-1.5 block text-sm font-medium text-foreground">Segunda división (opcional)</label>
-                <select value={formulario.area_secundaria_id} onChange={(e) => manejarCambio('area_secundaria_id', e.target.value)} className={inputClase} name="socio_area_secundaria">
-                  <option value="">Solo la división principal</option>
-                  {areas.filter((a) => a.id !== Number(formulario.area_id) && (a.activo || a.id === Number(formulario.area_secundaria_id))).map((a) => <option key={a.id} value={a.id}>{a.empresa_nombre} · {a.nombre}</option>)}
-                </select>
-              </div>
+              <fieldset className="md:col-span-2">
+                <legend className="mb-1.5 text-sm font-medium text-foreground">Áreas del socio (opcional)</legend>
+                <p className="mb-2 text-xs text-muted-foreground">Puede quedar sin área o pertenecer a una o dos áreas, incluso de empresas diferentes.</p>
+                <div className="grid max-h-44 gap-1 overflow-y-auto rounded-lg border border-border bg-background p-2 sm:grid-cols-2">
+                  {divisiones.map((a) => <label key={a.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted">
+                    <input type="checkbox" checked={formulario.areas.includes(a.id)} onChange={() => setFormulario((prev) => ({ ...prev, areas: prev.areas.includes(a.id) ? prev.areas.filter((id) => id !== a.id) : prev.areas.length < 2 ? [...prev.areas, a.id] : prev.areas }))} className="accent-violet-600" />
+                    <span>{a.empresa_nombre} · {a.nombre}</span>
+                  </label>)}
+                </div>
+                {formulario.areas.length === 2 && <p className="mt-1 text-xs text-muted-foreground">Máximo dos áreas por socio.</p>}
+              </fieldset>
             </div>
 
             {error && (
@@ -476,6 +472,9 @@ export function SettingsSocios() {
                   >
                     <Pencil size={14} /> Editar
                   </button>
+                  {u.id !== actual?.id && (
+                    <button type="button" disabled={cargando === u.id} onClick={() => setEliminando(u)} className="rounded-lg border border-rose-500/30 px-3 py-1.5 text-xs font-medium text-rose-400 hover:bg-rose-500/10 disabled:opacity-50">Eliminar</button>
+                  )}
                   {u.id !== actual?.id && (
                     <button
                       type="button"
