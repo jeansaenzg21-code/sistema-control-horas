@@ -245,7 +245,7 @@ export function DashboardJefeArea() {
         <div className={styles.overview}>
           <div className={styles.chartRow}>
             <TendenciaCumplimiento datos={datos.cumplimiento} usuarios={usuarios} horasPorUsuario={datos.resumen?.por_usuario} />
-            <section className={styles.panel}>
+            <section className={[styles.panel, styles.billingPanel].join(' ')}>
               <Cabecera icono={Layers3} titulo="Distribución de horas" descripcion="Según la clasificación de facturación" />
               <div className={styles.billing}>
                 <div className={styles.ring} style={anillo ? { background: 'conic-gradient(' + anillo + ')' } : undefined}><span><strong>{totales ? porcentaje(facturables) + '%' : '—'}</strong>Facturable</span></div>

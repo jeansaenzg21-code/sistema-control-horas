@@ -41,7 +41,8 @@
 .barraHoras { width: 64%; max-width: 78px; min-height: 2px; border-radius: 10px 10px 0 0; background: var(--ad-chart-fill,linear-gradient(#ca48f1,#8327cb 62%,#451b68)); }
 .columnaHoras > span { padding: 7px 4px 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .columnaHoras strong { font-weight: 650; }
-.billing { display: flex; align-items: center; justify-content: space-around; gap: 10px; padding: 6px 12px 13px; }
+.billingPanel { display: flex; flex-direction: column; }
+.billing { display: flex; flex: 1; align-items: center; justify-content: center; gap: clamp(18px, 3vw, 50px); padding: 20px 12px; }
 .ring { position: relative; display: grid; flex: 0 0 min(44%,145px); place-items: center; aspect-ratio: 1; border-radius: 50%; background: var(--muted); }
 .ring::before { content: ''; position: absolute; inset: 15%; border-radius: 50%; background: var(--card); }
 .ring > span { position: relative; text-align: center; font-size: 12px; }

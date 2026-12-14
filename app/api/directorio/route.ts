@@ -13,8 +13,8 @@ async function autorizado(request: Request) {
   return user && esAdministrador(user) ? user : null
 }
 
-// Dirección es un órgano compartido. Su área de origen se conserva para no
-// romper las referencias de usuarios, actividades y sesiones anteriores.
+// Dirección es un órgano compartido. Las cuentas históricas conservan su área;
+// las nuevas usan el rol SOCIO y no requieren una división.
 export async function GET(request: Request) {
   try {
     const user = await autorizado(request)
@@ -45,12 +45,10 @@ export async function POST(request: Request) {
     if (!nombre || !usuario) return NextResponse.json({ error: 'Nombre y usuario son obligatorios.' }, { status: 400 })
     const validacion = validarPassword(password)
     if (!validacion.ok) return NextResponse.json({ error: validacion.error }, { status: 400 })
-    const [areas] = await pool.query<RowDataPacket[]>(`SELECT a.id FROM areas a WHERE ${DIRECCION} AND a.activo = TRUE ORDER BY a.id LIMIT 1`)
-    if (!areas.length) return NextResponse.json({ error: 'No existe una división Dirección activa para asignar esta cuenta.' }, { status: 409 })
     const [result] = await pool.query<ResultSetHeader>(
       `INSERT INTO usuarios (nombre, correo, usuario, password_hash, rol, area_id, cargo)
-       VALUES (?, ?, ?, ?, 'PERSONAL', ?, ?)`,
-      [nombre, correo, usuario, await hashearPassword(password), Number(areas[0].id), cargo]
+       VALUES (?, ?, ?, ?, 'SOCIO', NULL, ?)`,
+      [nombre, correo, usuario, await hashearPassword(password), cargo]
     )
     return NextResponse.json({ id: result.insertId }, { status: 201 })
   } catch (error) {
@@ -79,7 +77,7 @@ export async function PUT(request: Request) {
     }
     valores.push(id)
     const [result] = await pool.query<ResultSetHeader>(
-      `UPDATE usuarios u JOIN areas a ON a.id = u.area_id SET ${campos.join(', ')} WHERE u.id = ? AND ${DIRECCION}`,
+      `UPDATE usuarios u LEFT JOIN areas a ON a.id = u.area_id SET ${campos.join(', ')} WHERE u.id = ? AND (${DIRECCION} OR u.rol = 'SOCIO')`,
       valores
     )
     if (!result.affectedRows) return NextResponse.json({ error: 'Persona no encontrada en el directorio.' }, { status: 404 })
@@ -99,7 +97,7 @@ export async function DELETE(request: Request) {
   const conexion = await pool.getConnection()
   try {
     await conexion.beginTransaction()
-    const [personas] = await conexion.query<RowDataPacket[]>(`SELECT u.id FROM usuarios u JOIN areas a ON a.id = u.area_id WHERE u.id = ? AND ${DIRECCION} FOR UPDATE`, [id])
+    const [personas] = await conexion.query<RowDataPacket[]>(`SELECT u.id FROM usuarios u LEFT JOIN areas a ON a.id = u.area_id WHERE u.id = ? AND (${DIRECCION} OR u.rol = 'SOCIO') FOR UPDATE`, [id])
     if (!personas.length) { await conexion.rollback(); return NextResponse.json({ error: 'Persona no encontrada en el directorio.' }, { status: 404 }) }
     const [horas] = await conexion.query<RowDataPacket[]>('SELECT id FROM actividades WHERE usuario_id = ? LIMIT 1', [id])
     if (horas.length) { await conexion.rollback(); return NextResponse.json({ error: 'Esta cuenta tiene actividades históricas y no puede eliminarse sin perderlas.' }, { status: 409 }) }

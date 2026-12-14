@@ -25,7 +25,8 @@ function valorNumerico(valor: string | null, min: number, max: number, fallback:
 
 function MatrizContenido() {
   const searchParams = useSearchParams()
-  const { usuarios, usuario } = useAuth()
+  const { usuarios, usuario, adminVistaGlobal } = useAuth()
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const { areas } = useAreas()
 
   const [anio, setAnio] = useState(() =>
@@ -64,6 +65,7 @@ function MatrizContenido() {
       const params = new URLSearchParams({ anio: String(anio), mes: String(mes) })
       if (areaId) params.set('area_id', areaId)
       if (usuarioId) params.set('usuario_id', usuarioId)
+      if (global) params.set('alcance', 'global')
       const res = await fetch(`/api/cumplimiento?${params.toString()}`, {
         credentials: 'same-origin',
       })
@@ -80,7 +82,7 @@ function MatrizContenido() {
     } finally {
       setCargando(false)
     }
-  }, [anio, mes, areaId, usuarioId])
+  }, [anio, mes, areaId, usuarioId, global])
 
   useEffect(() => {
     cargar()

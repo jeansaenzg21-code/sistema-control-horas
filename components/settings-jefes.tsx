@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Plus, Trash2, UserRound, UsersRound } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { useAreas } from '@/lib/areas-context'
@@ -24,9 +24,22 @@ const formularioVacio: FormularioJefe = {
   area_id: '',
 }
 
+interface JefeListado {
+  id: number
+  nombre: string
+  cargo: string | null
+  area_id: number | null
+  area_nombre: string | null
+  empresa_id: number | null
+  usuario: string
+}
+
 export function SettingsJefes() {
-  const { usuarios, cargarUsuarios } = useAuth()
+  const { usuario, usuarios, empresaActiva, empresasDisponibles, cargarUsuarios } = useAuth()
   const { areas, cargarAreas } = useAreas()
+  const [jefesGlobales, setJefesGlobales] = useState<JefeListado[]>([])
+  const [cargandoJefes, setCargandoJefes] = useState(false)
+  const [errorJefes, setErrorJefes] = useState('')
   const [formularioAbierto, setFormularioAbierto] = useState(false)
   const [formulario, setFormulario] = useState<FormularioJefe>(formularioVacio)
   const [guardando, setGuardando] = useState(false)
@@ -36,12 +49,39 @@ export function SettingsJefes() {
   const [error, setError] = useState('')
   const [exito, setExito] = useState('')
 
-  const jefes = usuarios.filter((u) => u.rol === 'jefe_area')
-  const areasActivas = areas.filter((area) => area.activo)
+  const cargarJefes = useCallback(async () => {
+    if (usuario?.rol !== 'admin') return
+    setCargandoJefes(true)
+    try {
+      const res = await fetch('/api/usuarios?alcance=global', opcionesApi())
+      if (!res.ok) throw new Error('No se pudieron cargar los jefes de todas las empresas.')
+      const filas = await res.json() as Array<Record<string, unknown>>
+      setJefesGlobales(filas.filter((fila) => fila.rol === 'JEFE_AREA').map((fila) => ({
+        id: Number(fila.id),
+        nombre: String(fila.nombre ?? ''),
+        cargo: fila.cargo == null ? null : String(fila.cargo),
+        area_id: fila.area_id == null ? null : Number(fila.area_id),
+        area_nombre: fila.area_nombre == null ? null : String(fila.area_nombre),
+        empresa_id: fila.empresa_id == null ? null : Number(fila.empresa_id),
+        usuario: String(fila.usuario ?? ''),
+      })))
+      setErrorJefes('')
+    } catch {
+      setErrorJefes('No se pudieron cargar los jefes de todas las empresas.')
+    } finally {
+      setCargandoJefes(false)
+    }
+  }, [usuario?.rol])
+
+  useEffect(() => { void cargarJefes() }, [cargarJefes])
+
+  const jefes = usuario?.rol === 'admin' ? jefesGlobales : usuarios.filter((u) => u.rol === 'jefe_area')
+  const areasActivas = areas.filter((area) => area.activo && area.empresa_id === empresaActiva?.id)
   const colaboradoresDisponibles = usuarios.filter((u) => (
     u.rol === 'personal'
     && u.activo
     && u.area_id != null
+    && u.empresa_id === empresaActiva?.id
     && !jefes.some((jefe) => jefe.area_id === u.area_id)
     && !areas.some((area) => area.id === u.area_id && area.jefe_id != null)
   ))
@@ -93,6 +133,7 @@ export function SettingsJefes() {
       }
       await cargarUsuarios()
       await cargarAreas()
+      await cargarJefes()
       setFormularioAbierto(false)
       setFormulario(formularioVacio)
       setExito('Jefe de área creado correctamente.')
@@ -120,6 +161,7 @@ export function SettingsJefes() {
       }
       await cargarUsuarios()
       await cargarAreas()
+      await cargarJefes()
       setExito('El perfil fue revocado correctamente.')
     } catch {
       setError('No se pudo conectar al servidor.')
@@ -146,6 +188,7 @@ export function SettingsJefes() {
       }
       await cargarUsuarios()
       await cargarAreas()
+      await cargarJefes()
       setSeleccionPromover('')
       setExito('El colaborador fue asignado como jefe de área.')
     } catch {
@@ -231,6 +274,7 @@ export function SettingsJefes() {
         )}
 
         {error && <p className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-400">{error}</p>}
+        {errorJefes && <p className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-400">{errorJefes}</p>}
         {exito && <p className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-400">{exito}</p>}
 
         {colaboradoresDisponibles.length > 0 && (
@@ -262,12 +306,14 @@ export function SettingsJefes() {
           </div>
         )}
 
-        {jefes.length === 0 ? (
+        {cargandoJefes && usuario?.rol === 'admin' ? (
+          <p className="mt-4 text-sm text-muted-foreground">Cargando jefes de todas las empresas...</p>
+        ) : !errorJefes && jefes.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-border bg-card/50 p-7 text-center">
             <UsersRound size={28} className="mx-auto mb-2 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">Todavía no hay jefes de área.</p>
           </div>
-        ) : (
+        ) : jefes.length > 0 ? (
           <div className="mt-4 space-y-2">
             {jefes.map((jefe) => (
               <div key={jefe.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3">
@@ -277,7 +323,7 @@ export function SettingsJefes() {
                   </div>
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-foreground">{jefe.nombre}</p>
-                    <p className="truncate text-xs text-muted-foreground">{jefe.cargo || 'Sin cargo'} · {jefe.area_nombre || 'Sin división'} · @{jefe.usuario}</p>
+                    <p className="truncate text-xs text-muted-foreground">{jefe.cargo || 'Sin cargo'} · {jefe.area_nombre || 'Sin división'} · {empresasDisponibles.find((empresa) => empresa.id === jefe.empresa_id)?.nombre || 'Sin empresa'} · @{jefe.usuario}</p>
                   </div>
                 </div>
                 <button
@@ -292,7 +338,7 @@ export function SettingsJefes() {
               </div>
             ))}
           </div>
-        )}
+        ) : null}
       </div>
     </div>
   )
