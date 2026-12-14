@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth-context'
 import { SettingsUsers } from './settings-users'
 import { SettingsTrainees } from './settings-trainees'
 import { SettingsImportarPersonal } from './settings-importar-personal'
+import { transicionarVista } from '@/lib/transicion-vista'
 
 function etiquetaRol(rol: string): string {
   if (rol === 'admin') return 'Administrador'
@@ -170,11 +171,11 @@ export function SettingsAreas() {
 
   if (area) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-4 area-view-transition">
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => setAreaSeleccionada(null)}
+            onClick={() => transicionarVista(() => setAreaSeleccionada(null))}
             className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted"
           >
             <ArrowLeft size={15} />
@@ -382,7 +383,7 @@ export function SettingsAreas() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 area-view-transition">
       {cargando && <p className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">Cargando divisiones...</p>}
       {errorAreas && <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-400">{errorAreas}</p>}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -442,7 +443,7 @@ export function SettingsAreas() {
                     <li key={u.id}>
                       <button
                         type="button"
-                        onClick={() => areaUsuario && setAreaSeleccionada(areaUsuario.id)}
+                        onClick={() => areaUsuario && transicionarVista(() => setAreaSeleccionada(areaUsuario.id))}
                         disabled={!areaUsuario}
                         className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/50 disabled:cursor-default disabled:hover:bg-transparent"
                       >
@@ -546,7 +547,7 @@ export function SettingsAreas() {
               <div className="flex items-start justify-between gap-2">
                 <button
                   type="button"
-                  onClick={() => setAreaSeleccionada(area.id)}
+                  onClick={() => transicionarVista(() => setAreaSeleccionada(area.id))}
                   className="min-w-0 text-left"
                 >
                   <h3 className="truncate text-sm font-semibold text-foreground transition-colors hover:text-[#c4b5fd]">
@@ -577,7 +578,7 @@ export function SettingsAreas() {
                   )}
                   <button
                     type="button"
-                    onClick={() => setAreaSeleccionada(area.id)}
+                    onClick={() => transicionarVista(() => setAreaSeleccionada(area.id))}
                     aria-label={`Configurar ${area.nombre}`}
                     className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >

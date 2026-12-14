@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth-context'
 import { opcionesApi } from '@/lib/api-cliente'
 import styles from './settings-companies.module.css'
 import { SettingsAreas } from './settings-areas'
+import { transicionarVista } from '@/lib/transicion-vista'
 
 type Empresa = { id: number; nombre: string; descripcion: string | null; pais: string; ciudad: string | null; usuarios_count?: number; usuarios_total?: number; areas_count?: number }
 type Formulario = { nombre: string; descripcion: string; pais: string; ciudad: string }
@@ -57,8 +58,7 @@ export function SettingsCompanies() {
         const result = await entrarEnEmpresa(item.id)
         if (!result.ok) throw new Error(result.error || 'No se pudo seleccionar la empresa.')
       } else await cargarUsuarios()
-      setSeleccionada(item.id)
-      setViendoPersonal(true)
+      transicionarVista(() => { setSeleccionada(item.id); setViendoPersonal(true) })
     } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo seleccionar la empresa.') }
     finally { setOcupado(false) }
   }
@@ -113,15 +113,15 @@ export function SettingsCompanies() {
   return <div className={styles.page}>
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {mensaje && <p role="status" className={styles.success}><Check size={16} />{mensaje}</p>}
-    {viendoPersonal && empresa && <div className="space-y-5">
-      <button type="button" onClick={() => setViendoPersonal(false)} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm"><ArrowLeft size={16} /> Todas las empresas</button>
+    {viendoPersonal && empresa && <div className="space-y-5 company-view-transition">
+      <button type="button" onClick={() => transicionarVista(() => setViendoPersonal(false))} className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm"><ArrowLeft size={16} /> Todas las empresas</button>
       <section className="rounded-xl border border-border bg-card p-4">
         <div className="flex items-center justify-between gap-2"><div><h2 className="font-semibold">{empresa.nombre}</h2><p className="text-sm text-muted-foreground">{empresa.areas_count ?? 0} divisiones · {empresa.usuarios_total ?? 0} usuarios</p></div><button type="button" onClick={() => { setFormulario({ nombre: empresa.nombre, descripcion: empresa.descripcion || '', pais: empresa.pais, ciudad: empresa.ciudad || '' }); setEditandoEmpresa(true) }} className="rounded-lg border border-border px-3 py-2 text-sm">Editar empresa</button></div>
         {editandoEmpresa && <form onSubmit={guardarEmpresa} className="mt-4 grid gap-3 sm:grid-cols-2">{(['nombre', 'pais', 'ciudad', 'descripcion'] as const).map((campo) => <label key={campo} className="text-sm capitalize">{campo}<input className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2" value={formulario[campo]} onChange={(event) => setFormulario((actual) => ({ ...actual, [campo]: event.target.value }))} required={campo === 'nombre' || campo === 'pais'} /></label>)}<div className="flex gap-2 sm:col-span-2"><button disabled={ocupado} className="rounded-lg bg-violet-700 px-4 py-2 text-white">Guardar</button><button type="button" onClick={() => setEditandoEmpresa(false)} className="rounded-lg border border-border px-4 py-2">Cancelar</button></div></form>}
       </section>
       <SettingsAreas key={empresa.id} />
     </div>}
-    {!viendoPersonal && <section className={styles.listPanel} aria-label="Empresas registradas">
+    {!viendoPersonal && <section className={`${styles.listPanel} company-view-transition`} aria-label="Empresas registradas">
       <header className={styles.listHeader}><div className={styles.listTitle}><span className={styles.listIcon}><Building2 size={22} /></span><div><h2>Empresas registradas</h2><p>Gestiona las empresas y sus divisiones.</p></div></div><div className={styles.actions}><label className={styles.search}><Search size={17} /><input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar empresa…" aria-label="Buscar empresa" /></label><button type="button" className={styles.filterButton} aria-pressed={soloSinActivos} onClick={() => setSoloSinActivos((valor) => !valor)}>Sin usuarios activos</button><button type="button" className={styles.createButton} onClick={() => { setError(''); setFormularioAbierto(true) }}><Plus size={18} />Nueva empresa</button></div></header>
 
       {formularioAbierto && <form className={styles.createForm} onSubmit={crearEmpresa}><div className={styles.formHeading}><h3>Nueva empresa</h3><button type="button" aria-label="Cerrar formulario" onClick={() => setFormularioAbierto(false)}><X size={18} /></button></div><div className={styles.formFields}><label>Nombre<input required maxLength={255} value={formulario.nombre} onChange={(e) => setFormulario((v) => ({ ...v, nombre: e.target.value }))} /></label><label>País<input required maxLength={100} value={formulario.pais} onChange={(e) => setFormulario((v) => ({ ...v, pais: e.target.value }))} /></label><label>Ciudad<input maxLength={100} value={formulario.ciudad} onChange={(e) => setFormulario((v) => ({ ...v, ciudad: e.target.value }))} /></label><label className={styles.formDescription}>Descripción<textarea rows={2} value={formulario.descripcion} onChange={(e) => setFormulario((v) => ({ ...v, descripcion: e.target.value }))} /></label></div><div className={styles.formActions}><button type="button" onClick={() => setFormularioAbierto(false)}>Cancelar</button><button type="submit" disabled={ocupado}>{ocupado ? 'Creando…' : 'Crear empresa'}</button></div></form>}

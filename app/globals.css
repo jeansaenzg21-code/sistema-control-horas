@@ -863,6 +863,28 @@
   }
 }
 
+/* Navegación de configuración: se funden las capturas completas. No se anima
+   la geometría de las tarjetas ni las columnas mientras cambia la vista. */
+.company-view-transition { view-transition-name: settings-company-view; }
+.area-view-transition { view-transition-name: settings-area-view; }
+html.settings-view-changing::view-transition-old(root),
+html.settings-view-changing::view-transition-new(root) { animation: none; }
+::view-transition-old(settings-company-view),
+::view-transition-old(settings-area-view) {
+  animation: 125ms ease-in both company-fade-out;
+}
+::view-transition-new(settings-company-view),
+::view-transition-new(settings-area-view) {
+  animation: 220ms cubic-bezier(.22, 1, .36, 1) both company-fade-in;
+}
+@keyframes company-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(settings-company-view),
+  ::view-transition-new(settings-company-view),
+  ::view-transition-old(settings-area-view),
+  ::view-transition-new(settings-area-view) { animation-duration: 0.01ms; }
+}
+
 @keyframes company-fade-in {
   from { opacity: 0; }
   to { opacity: 1; }
