@@ -7,6 +7,7 @@ import { esAdmin } from '@/lib/excepciones'
 import { esJefeDeArea } from '@/lib/permisos'
 import { hashearPassword, validarPassword } from '@/lib/validacion-password'
 import { eliminarUsuarioCompleto } from '@/lib/eliminacion-registros'
+import { tablaExiste } from '@/lib/esquema'
 
 const seleccionarUsuario = (trainees: boolean) => `
   SELECT u.id, u.nombre, COALESCE(u.correo, '') AS correo, u.usuario, u.rol, u.area_id, u.cargo, u.especialidad,
@@ -422,6 +423,9 @@ export async function DELETE(
       })
     }
 
+    if (await tablaExiste('administracion_usuario_subramas')) {
+      await conexion.query('DELETE FROM administracion_usuario_subramas WHERE usuario_id = ?', [id])
+    }
     await conexion.query('DELETE FROM usuarios WHERE id = ?', [id])
     await conexion.commit()
     conexion.release()
