@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { RowDataPacket } from 'mysql2'
 import pool from '@/lib/db'
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
-import { esJefeDeArea } from '@/lib/permisos'
+import { esAdministrador, esJefeDeArea } from '@/lib/permisos'
 
 export async function GET(request: Request) {
   try {
@@ -12,6 +12,7 @@ export async function GET(request: Request) {
     if (!context.activa) return NextResponse.json({ error: 'No hay una empresa activa.' }, { status: 409 })
 
     const { searchParams } = new URL(request.url)
+    const global = searchParams.get('alcance') === 'global' && esAdministrador(user)
     const areaId = searchParams.get('area_id')
     const desde = searchParams.get('desde')
     const hasta = searchParams.get('hasta')
@@ -27,8 +28,8 @@ export async function GET(request: Request) {
     // devolvía una fila por actividad y sumaba en JavaScript; la pantalla, en
     // paralelo, se bajaba todas las filas del área para hacer lo mismo. Agrupar
     // en SQL deja la respuesta en una fila por colaborador.
-    const where: string[] = ['ar.empresa_id = ?']
-    const params: (string | number)[] = [context.activa.id]
+    const where: string[] = global ? ['1 = 1'] : ['ar.empresa_id = ?']
+    const params: (string | number)[] = global ? [] : [context.activa.id]
 
     const areaJefe = esJefeDeArea(user) ? user.area_id : null
     if (areaJefe != null) {

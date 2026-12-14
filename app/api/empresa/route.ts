@@ -19,7 +19,8 @@ export async function GET(request: Request) {
         const [empresas] = await pool.query(`
           SELECT e.id, e.nombre, e.descripcion, e.pais, e.ciudad, e.logo, e.permite_salir_empresa,
                  COUNT(DISTINCT CASE WHEN u.activo = TRUE THEN u.id END) AS usuarios_count,
-                 COUNT(DISTINCT u.id) AS usuarios_total
+                 COUNT(DISTINCT u.id) AS usuarios_total,
+                 COUNT(DISTINCT a.id) AS areas_count
           FROM empresa e
           LEFT JOIN areas a ON a.empresa_id = e.id
           LEFT JOIN usuarios u ON u.area_id = a.id

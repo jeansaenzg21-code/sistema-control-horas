@@ -28,7 +28,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         WHERE ta.id = ? LIMIT 1`, [id]
     )
     const actividad = (filas as Array<{ id: number; area_id: number; es_general: number; empresa_id: number }>)[0]
-    if (!actividad || Number(actividad.empresa_id) !== context.activa.id) return NextResponse.json({ error: 'Actividad no encontrada.' }, { status: 404 })
+    if (!actividad) return NextResponse.json({ error: 'Actividad no encontrada.' }, { status: 404 })
     if (Number(actividad.es_general)) return NextResponse.json({ error: 'Las actividades generales no se editan desde una división.' }, { status: 400 })
 
     const [otrasFilas] = await pool.query(
@@ -82,9 +82,6 @@ export async function DELETE(
         { error: 'Las actividades generales no se pueden eliminar.' },
         { status: 400 }
       )
-    }
-    if (Number(tipo.empresa_id) !== context.activa.id) {
-      return NextResponse.json({ error: 'Actividad no encontrada.' }, { status: 404 })
     }
 
     const [usoFilas] = await pool.query(

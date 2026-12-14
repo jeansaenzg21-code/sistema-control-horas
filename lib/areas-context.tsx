@@ -50,8 +50,9 @@ function normalizarArea(raw: Record<string, unknown>): Area {
 const AreasContext = createContext<AreasContextValue | null>(null)
 
 export function AreasProvider({ children }: { children: ReactNode }) {
-  const { empresaActiva } = useAuth()
+  const { empresaActiva, usuario, adminVistaGlobal } = useAuth()
   const empresaId = empresaActiva?.id ?? null
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const [areas, setAreas] = useState<Area[]>([])
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -64,7 +65,7 @@ export function AreasProvider({ children }: { children: ReactNode }) {
     }
 
     try {
-      const res = await fetch('/api/areas', opcionesApi())
+      const res = await fetch(global ? '/api/areas?alcance=global' : '/api/areas', opcionesApi())
       if (res.ok) {
         const data = await res.json()
         setAreas(Array.isArray(data) ? data.map(normalizarArea) : [])
@@ -78,7 +79,7 @@ export function AreasProvider({ children }: { children: ReactNode }) {
       setAreas([])
       setError('No se pudo conectar con el servidor para cargar las divisiones.')
     }
-  }, [empresaId])
+  }, [empresaId, global])
 
   useEffect(() => {
     if (!empresaId) {

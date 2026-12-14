@@ -20,7 +20,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
     }
     const { obtenerPresupuestosPorCliente } = await import('@/lib/presupuestos/consultar')
-    return NextResponse.json(await obtenerPresupuestosPorCliente(context.activa.id))
+    return NextResponse.json(await obtenerPresupuestosPorCliente(searchParams.get('alcance') === 'global' && esAdministrador(user) ? null : context.activa.id))
   }
 
   const clienteId = Number(searchParams.get('cliente_id'))
@@ -29,7 +29,13 @@ export async function GET(request: Request) {
   }
 
   const { obtenerPresupuestosDeCliente } = await import('@/lib/presupuestos/consultar')
-  const lista = await obtenerPresupuestosDeCliente(clienteId, context.activa.id)
+  let empresaId = context.activa.id
+  if (esAdministrador(user)) {
+    const { default: pool } = await import('@/lib/db')
+    const [filas] = await pool.query('SELECT a.empresa_id FROM clientes c JOIN areas a ON a.id = c.area_id WHERE c.id = ? LIMIT 1', [clienteId])
+    empresaId = Number((filas as Array<{ empresa_id: number }>)[0]?.empresa_id ?? empresaId)
+  }
+  const lista = await obtenerPresupuestosDeCliente(clienteId, empresaId)
   return NextResponse.json(lista)
 }
 

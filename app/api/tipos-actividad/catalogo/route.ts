@@ -25,11 +25,13 @@ export async function GET(request: Request) {
     if (!context.activa) return NextResponse.json({ error: 'No hay una empresa activa.' }, { status: 409 })
 
     const hayCodigo = await columnaExiste('tipos_actividad', 'codigo')
+    const global = new URL(request.url).searchParams.get('alcance') === 'global'
     const sumaCodigo = hayCodigo ? 'SUM(ta.codigo IS NOT NULL)' : '0'
 
     const [areasFilas] = await pool.query(
       `SELECT ar.id,
               ar.nombre,
+              emp.nombre AS empresa_nombre,
               ar.activo,
               COALESCE(SUM(ta.activo = TRUE), 0) AS activas,
               COALESCE(SUM(ta.activo = FALSE), 0) AS inactivas,
@@ -39,11 +41,12 @@ export async function GET(request: Request) {
                 SELECT DISTINCT tipo_actividad_id FROM actividades
               )), 0) AS en_uso
          FROM areas ar
+         JOIN empresas emp ON emp.id = ar.empresa_id
          LEFT JOIN tipos_actividad ta ON ta.area_id = ar.id AND ta.es_general = FALSE
-        WHERE ar.empresa_id = ?
-        GROUP BY ar.id, ar.nombre, ar.activo
-        ORDER BY ar.nombre`,
-      [context.activa.id]
+        WHERE ${global ? '1 = 1' : 'ar.empresa_id = ?'}
+        GROUP BY ar.id, ar.nombre, ar.activo, emp.nombre
+        ORDER BY emp.nombre, ar.nombre`,
+      global ? [] : [context.activa.id]
     )
 
     const [generalesFilas] = await pool.query(
@@ -56,9 +59,9 @@ export async function GET(request: Request) {
               ta.activo
          FROM tipos_actividad ta
          INNER JOIN areas ar ON ar.id = ta.area_id
-        WHERE ar.empresa_id = ? AND ta.es_general = FALSE
+        WHERE ${global ? '1 = 1' : 'ar.empresa_id = ?'} AND ta.es_general = FALSE
         ORDER BY ta.nombre`,
-      [context.activa.id]
+      global ? [] : [context.activa.id]
     )
 
     const actividadesPorArea = new Map<number, Array<Record<string, unknown>>>()

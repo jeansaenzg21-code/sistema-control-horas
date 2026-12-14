@@ -1,9 +1,8 @@
 'use client'
 
 import { useState, type ComponentType } from 'react'
-import { Building2, Eye, Globe, ListChecks, ShieldCheck, User, UserRound, Users } from 'lucide-react'
+import { Building2, Eye, ListChecks, ShieldCheck, User, UserRound, Users } from 'lucide-react'
 import { MainLayout } from '@/components/main-layout'
-import { SettingsAreas } from '@/components/settings-areas'
 import { SettingsActividades } from '@/components/settings-actividades'
 import { SettingsCompanies } from '@/components/settings-companies'
 import { SettingsCompany } from '@/components/settings-company'
@@ -20,9 +19,8 @@ import styles from './configuracion.module.css'
 type Seccion = { id: string; etiqueta: string; Icono: typeof User; Contenido: ComponentType }
 
 const empresa: Seccion[] = [
-  { id: 'areas', etiqueta: 'Divisiones', Icono: Building2, Contenido: SettingsAreas },
+  { id: 'empresa', etiqueta: 'Empresas', Icono: Building2, Contenido: SettingsCompanies },
   { id: 'actividades', etiqueta: 'Actividades', Icono: ListChecks, Contenido: SettingsActividades },
-  { id: 'empresa', etiqueta: 'Empresas', Icono: Globe, Contenido: SettingsCompanies },
   { id: 'admins', etiqueta: 'Administradores', Icono: ShieldCheck, Contenido: SettingsAdmins },
   { id: 'jefes', etiqueta: 'Jefes de área', Icono: UserRound, Contenido: SettingsJefes },
 ]

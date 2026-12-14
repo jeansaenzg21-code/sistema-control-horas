@@ -17,6 +17,7 @@ import {
   type VisibilidadObservacion,
 } from '@/lib/observaciones'
 import { crearNotificacion } from '@/lib/notificaciones'
+import { empresaDeActividadParaAdmin } from '@/lib/alcance-actividad-admin'
 
 const CONTENIDO_MAX = 2000
 
@@ -57,7 +58,8 @@ export async function GET(
     if (!idValidado.ok) {
       return NextResponse.json({ error: idValidado.error }, { status: 400 })
     }
-    const actividad = await obtenerActividadObservacion(pool, idValidado.valor, context.activa.id)
+    const empresaId = await empresaDeActividadParaAdmin(user, idValidado.valor, context.activa.id)
+    const actividad = await obtenerActividadObservacion(pool, idValidado.valor, empresaId)
     if (!actividad) {
       return NextResponse.json({ error: 'Actividad no encontrada.' }, { status: 404 })
     }
@@ -67,7 +69,7 @@ export async function GET(
       return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
     }
     const timeline = await obtenerTimelineObservaciones(
-      context.activa.id,
+      empresaId,
       actividad.id,
       esRevisor ? null : user.id,
       !esRevisor,
@@ -95,7 +97,8 @@ export async function POST(
     if (!idValidado.ok) {
       return NextResponse.json({ error: idValidado.error }, { status: 400 })
     }
-    const actividad = await obtenerActividadObservacion(pool, idValidado.valor, context.activa.id)
+    const empresaId = await empresaDeActividadParaAdmin(user, idValidado.valor, context.activa.id)
+    const actividad = await obtenerActividadObservacion(pool, idValidado.valor, empresaId)
     if (!actividad) {
       return NextResponse.json({ error: 'Actividad no encontrada.' }, { status: 404 })
     }
@@ -173,7 +176,7 @@ export async function POST(
       const parent = await obtenerParentObservacion(
         pool,
         parentValidado.valor,
-        context.activa.id,
+        empresaId,
         actividad.id,
         user.id,
       )
@@ -208,7 +211,7 @@ export async function POST(
       const parent = await obtenerParentObservacion(
         pool,
         parentValidado.valor,
-        context.activa.id,
+        empresaId,
         actividad.id,
         actividad.usuario_id,
       )
@@ -234,14 +237,14 @@ export async function POST(
       periodo_anio: actividad.periodo_anio,
       periodo_mes: actividad.periodo_mes,
       autor_id: user.id,
-      empresa_id: context.activa.id,
+      empresa_id: empresaId,
       visibilidad,
       tipo,
       contenido,
       estado_atencion: estado,
       parent_id: parentId,
     })
-    const observacion = await obtenerObservacionCreada(observacionId, context.activa.id)
+    const observacion = await obtenerObservacionCreada(observacionId, empresaId)
     if (!observacion) {
       return NextResponse.json({ error: 'No se pudo recuperar la observación.' }, { status: 500 })
     }
@@ -250,7 +253,7 @@ export async function POST(
         `UPDATE observaciones
          SET estado_atencion = 'ATENDIDA', updated_at = NOW()
          WHERE id = ? AND empresa_id = ? AND estado_atencion = 'ABIERTA'`,
-        [parentId, context.activa.id],
+        [parentId, empresaId],
       )
     }
 
@@ -259,13 +262,13 @@ export async function POST(
     } else if (tipo === 'RESPUESTA' && parentId !== null) {
       const [parents] = await pool.query<Array<{ autor_id: number | null } & RowDataPacket>>(
         `SELECT autor_id FROM observaciones WHERE id = ? AND empresa_id = ? LIMIT 1`,
-        [parentId, context.activa.id],
+        [parentId, empresaId],
       )
       const autorId = parents[0]?.autor_id
       if (autorId != null) {
         await crearNotificacion({
           usuario_id: Number(autorId),
-          empresa_id: context.activa.id,
+          empresa_id: empresaId,
           tipo: 'respuesta_observacion',
           titulo: 'El trabajador respondió una observación',
           mensaje: contenido,

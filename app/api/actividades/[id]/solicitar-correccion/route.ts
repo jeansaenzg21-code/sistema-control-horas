@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import type { PoolConnection, ResultSetHeader } from 'mysql2/promise'
 import pool from '@/lib/db'
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
+import { empresaDeActividadParaAdmin } from '@/lib/alcance-actividad-admin'
 import {
   crearObservacion,
   obtenerActividadObservacion,
@@ -29,6 +30,7 @@ export async function POST(
     if (!Number.isInteger(actividadId) || actividadId <= 0) {
       return NextResponse.json({ error: 'La actividad no es válida.' }, { status: 400 })
     }
+    const empresaId = await empresaDeActividadParaAdmin(user, actividadId, context.activa.id)
     const body = await request.json().catch(() => ({})) as Record<string, unknown>
     const valorContenido = body.contenido ?? body.observacion ?? body.motivo
     if (typeof valorContenido !== 'string' || !valorContenido.trim()) {
@@ -47,7 +49,7 @@ export async function POST(
     const actividad = await obtenerActividadObservacion(
       conexion,
       actividadId,
-      context.activa.id,
+      empresaId,
       true,
     )
     if (!actividad) {
@@ -83,7 +85,7 @@ export async function POST(
       periodo_anio: actividad.periodo_anio,
       periodo_mes: actividad.periodo_mes,
       autor_id: user.id,
-      empresa_id: context.activa.id,
+      empresa_id: empresaId,
       visibilidad: 'TRABAJADOR',
       tipo: 'SOLICITUD_CORRECCION',
       contenido,
@@ -94,7 +96,7 @@ export async function POST(
     conexion.release()
     conexion = null
 
-    const observacion = await obtenerObservacionCreada(observacionId, context.activa.id)
+    const observacion = await obtenerObservacionCreada(observacionId, empresaId)
     if (!observacion) {
       return NextResponse.json({ error: 'No se pudo recuperar la observación.' }, { status: 500 })
     }

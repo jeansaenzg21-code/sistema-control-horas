@@ -60,6 +60,7 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url)
+    const global = searchParams.get('alcance') === 'global' && esAdministrador(user)
     const usuarioParam = searchParams.get('usuario_id')
     const estado = searchParams.get('estado')
     const desde = searchParams.get('desde')
@@ -159,8 +160,8 @@ export async function GET(request: Request) {
         FROM pausas p
         GROUP BY p.actividad_id
       ) pa ON pa.actividad_id = a.id
-      WHERE ar.empresa_id = ?`
-    const params: (string | number)[] = [context.activa.id]
+      WHERE ${global ? '1 = 1' : 'ar.empresa_id = ?'}`
+    const params: (string | number)[] = global ? [] : [context.activa.id]
 
     // Filtro por division. Es lo que necesita /reportes para no traer la tabla
     // entera y recortarla en el navegador. Solo lo aplica quien puede ver varias
@@ -189,8 +190,8 @@ export async function GET(request: Request) {
     }
     if (areaPedida != null && usuarioId == null && !esJefeDeArea(user)) {
       const [areaValida] = await pool.query<RowDataPacket[]>(
-        'SELECT id FROM areas WHERE id = ? AND empresa_id = ?',
-        [areaPedida, context.activa.id]
+        global ? 'SELECT id FROM areas WHERE id = ?' : 'SELECT id FROM areas WHERE id = ? AND empresa_id = ?',
+        global ? [areaPedida] : [areaPedida, context.activa.id]
       )
       if (areaValida.length === 0) {
         return NextResponse.json({ error: 'La división no pertenece a la empresa activa.' }, { status: 400 })

@@ -157,14 +157,14 @@ export async function obtenerPresupuestosDeCliente(
 }
 
 export async function obtenerPresupuestosPorCliente(
-  empresaId: number,
+  empresaId: number | null,
   clienteId: number | null = null,
   verImportes = false
 ): Promise<Record<number, ResumenPresupuesto[]>> {
   const filtro = clienteId === null
     ? 'AND EXISTS (SELECT 1 FROM clientes c INNER JOIN areas a ON a.id = c.area_id WHERE c.id = p.cliente_id AND c.activo = TRUE AND a.empresa_id = p.empresa_id)'
     : 'AND p.cliente_id = ?'
-  const parametros = clienteId === null ? [empresaId] : [empresaId, clienteId]
+  const parametros = empresaId == null ? (clienteId == null ? [] : [clienteId]) : (clienteId === null ? [empresaId] : [empresaId, clienteId])
   const [presupuestos] = await pool.query<
     (RowDataPacket & {
       id: number
@@ -188,7 +188,7 @@ export async function obtenerPresupuestosPorCliente(
        FROM presupuestos p
        LEFT JOIN usuarios u ON u.id = p.revisado_por
        LEFT JOIN usuarios uc ON uc.id = p.creado_por
-      WHERE p.empresa_id = ? ${filtro}
+      WHERE ${empresaId == null ? '1 = 1' : 'p.empresa_id = ?'} ${filtro}
       ORDER BY p.version DESC`,
     parametros
   )

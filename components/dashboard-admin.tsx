@@ -17,7 +17,7 @@ import {
   Clock, ShieldCheck, ListChecks, Users, Wallet, UserRound, BarChart3, Info,
   ChevronRight, AlertTriangle, ClipboardCheck, MessageSquareWarning, UserX, TrendingDown, Ban,
 } from 'lucide-react'
-type Area = { id: number; nombre: string }
+type Area = { id: number; nombre: string; empresa_id?: number; empresa_nombre?: string }
 type Usuario = { id: number; nombre: string; correo?: string | null; rol: string; area_id: number | null; area_nombre: string | null; activo: number | boolean; cargo?: string | null }
 type FilaFacturableArea = { area_id?: number | null; area_nombre: string; registros?: number; horas?: number; pendientes?: number; horas_facturadas?: number; horas_no_facturadas?: number; horas_facturables?: number; horas_no_facturables?: number }
 type Resumen = { por_area?: FilaFacturableArea[]; totales: { registros: number; horas: number; horas_facturadas: number; horas_no_facturadas: number }; por_usuario: Array<{ usuario_id: number; nombre: string; cargo: string | null; area_nombre: string; registros: number; horas: number; horas_facturadas?: number; horas_no_facturadas?: number; horas_facturables?: number; horas_no_facturables?: number }>; por_estado?: Array<{ estado: string; registros: number; horas: number }> }
@@ -76,8 +76,9 @@ function filtrarCumplimiento(raw: Cumplimiento | null, incluirTodas = false): Cu
 }
 
 export function DashboardAdministrador() {
-  const { usuarios, cargarUsuarios, usuario, empresaActiva } = useAuth()
-  const global = usuario?.rol === 'admin'
+  const { usuarios, cargarUsuarios, usuario, empresaActiva, adminVistaGlobal } = useAuth()
+  const todasLasAreas = usuario?.rol === 'admin'
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const carteraQuery = useCartera(global)
   const usuariosGlobales = useQuery<Usuario[]>({
     queryKey: ['dashboard-usuarios-globales', usuario?.id],
@@ -132,14 +133,14 @@ export function DashboardAdministrador() {
 
   const datos = dashboardQuery.data
   const areas = useMemo<Area[]>(() => Array.isArray(datos?.a)
-    ? datos.a.filter((area: Area) => global || esAreaAnalizable(area.nombre))
-    : [], [datos, global])
-  const resumen = useMemo(() => filtrarResumen((datos?.r ?? null) as Resumen | null, global), [datos, global])
-  const resumenPrevio = useMemo(() => filtrarResumen((datos?.rp ?? null) as Resumen | null, global), [datos, global])
-  const cumplimiento = useMemo(() => filtrarCumplimiento((datos?.cu ?? null) as Cumplimiento | null, global), [datos, global])
+    ? datos.a.filter((area: Area) => todasLasAreas || esAreaAnalizable(area.nombre))
+    : [], [datos, todasLasAreas])
+  const resumen = useMemo(() => filtrarResumen((datos?.r ?? null) as Resumen | null, todasLasAreas), [datos, todasLasAreas])
+  const resumenPrevio = useMemo(() => filtrarResumen((datos?.rp ?? null) as Resumen | null, todasLasAreas), [datos, todasLasAreas])
+  const cumplimiento = useMemo(() => filtrarCumplimiento((datos?.cu ?? null) as Cumplimiento | null, todasLasAreas), [datos, todasLasAreas])
   const aprobaciones = useMemo<Aprobacion[]>(() => Array.isArray(datos?.ap)
-    ? datos.ap.filter((fila: Aprobacion) => global || esAreaAnalizable(fila.area_nombre))
-    : [], [datos, global])
+    ? datos.ap.filter((fila: Aprobacion) => todasLasAreas || esAreaAnalizable(fila.area_nombre))
+    : [], [datos, todasLasAreas])
   const cargando = dashboardQuery.isFetching || carteraQuery.isFetching
   const horasActual = resumen?.totales.horas ?? 0
   const horasPrevias = resumenPrevio?.totales.horas ?? 0
@@ -152,14 +153,14 @@ export function DashboardAdministrador() {
   const totalEstado = aprobadas + pendientes + observados + rechazadas + enCurso
   const listaUsuarios: Usuario[] = (global ? usuariosGlobales.data ?? [] : usuarios)
     .map((persona) => ({ ...persona, area_nombre: persona.area_nombre ?? null }))
-    .filter((persona) => global || esAreaAnalizable(persona.area_nombre))
+    .filter((persona) => todasLasAreas || esAreaAnalizable(persona.area_nombre))
   const idsColaboradores = useMemo(
     () => new Set((global ? usuariosGlobales.data ?? [] : usuarios)
       .filter((persona) => persona.activo
         && ROLES_COLABORADOR.includes(String(persona.rol).toLowerCase())
-        && (global || esAreaAnalizable(persona.area_nombre)))
+        && (todasLasAreas || esAreaAnalizable(persona.area_nombre)))
       .map((persona) => persona.id)),
-    [usuarios, usuariosGlobales.data, global]
+    [usuarios, usuariosGlobales.data, global, todasLasAreas]
   )
   const usuariosUnicos = useMemo(
     () => new Set((resumen?.por_usuario ?? [])
@@ -170,8 +171,8 @@ export function DashboardAdministrador() {
   const totalColaboradores = idsColaboradores.size
   const sinRegistro = Math.max(0, totalColaboradores - usuariosUnicos.size)
   const clientes = useMemo(
-    () => (cartera?.clientes ?? []).filter((cliente) => global || esAreaAnalizable(cliente.area_nombre)),
-    [cartera, global]
+    () => (cartera?.clientes ?? []).filter((cliente) => todasLasAreas || esAreaAnalizable(cliente.area_nombre)),
+    [cartera, todasLasAreas]
   )
   const clientesActivos = clientes.filter((c) => c.estado !== 'PENDIENTE').length
   const clientesRiesgo = clientes.filter((c) => c.estado === 'EN_RIESGO' || c.horasExcedidas > 0).length
@@ -351,6 +352,9 @@ export function DashboardAdministrador() {
     }
     if (presupuestos) estados.push({ nombre: 'Por revisar', valor: presupuestos, color: '#7c6db1' })
     const divisiones = horasPorArea
+    const horasPorEmpresa = [...new Map(areas.filter((area) => area.empresa_id != null).map((area) => [area.empresa_id!, area.empresa_nombre || `Empresa ${area.empresa_id}`])).entries()]
+      .map(([id, nombre]) => ({ id, nombre, horas: horasPorArea.filter((area) => areas.some((division) => division.id === area.id && division.empresa_id === id)).reduce((total, area) => total + area.horas, 0) }))
+      .sort((a, b) => b.horas - a.horas || a.nombre.localeCompare(b.nombre, 'es'))
     const usuariosConRegistro = listaUsuarios.filter((persona) => persona.activo &&
       ROLES_COLABORADOR.includes(persona.rol) && usuariosUnicos.has(persona.id)).length
 
@@ -365,6 +369,7 @@ export function DashboardAdministrador() {
         detalle: indice === 4 ? formatoHoras(totalContratadas) + ' contratadas' : metrica.detalle,
       }))}
       divisiones={divisiones}
+      empresas={horasPorEmpresa}
       integrantes={listaUsuarios.filter((persona) => persona.activo && ROLES_COLABORADOR.includes(persona.rol))}
       cartera={areasCartera} estados={estados}
       facturables={totalFacturables} noFacturables={totalNoFacturables}

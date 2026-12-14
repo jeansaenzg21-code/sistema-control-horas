@@ -20,6 +20,16 @@ async function getContextoActivo(request: Request) {
   if (!user) return { error: 'No autorizado.', status: 401 } as const
   const context = await getEmpresaContext(user)
   if (!context.activa) return { error: 'No hay una empresa activa.', status: 409 } as const
+  if (esAdministrador(user)) {
+    const id = Number(new URL(request.url).pathname.split('/').pop())
+    if (Number.isInteger(id) && id > 0) {
+      const [filas] = await pool.query<RowDataPacket[]>(
+        'SELECT ar.empresa_id FROM actividades a JOIN usuarios u ON u.id = a.usuario_id JOIN areas ar ON ar.id = u.area_id WHERE a.id = ? LIMIT 1',
+        [id]
+      )
+      if (filas.length) return { user, empresaId: Number(filas[0].empresa_id) } as const
+    }
+  }
   return { user, empresaId: context.activa.id } as const
 }
 

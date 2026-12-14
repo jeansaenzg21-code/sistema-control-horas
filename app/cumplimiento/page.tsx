@@ -62,7 +62,8 @@ function agruparObservaciones(valor: unknown): Record<number, CumplimientoObserv
 }
 
 export default function CumplimientoResumen() {
-  const { usuarios, usuario } = useAuth()
+  const { usuarios, usuario, adminVistaGlobal } = useAuth()
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const { areas } = useAreas()
 
   const [anio, setAnio] = useState(new Date().getFullYear())
@@ -99,8 +100,8 @@ export default function CumplimientoResumen() {
       if (areaId) params.set('area_id', areaId)
       if (usuarioId) params.set('usuario_id', usuarioId)
       const [res, resObs] = await Promise.all([
-        fetch(`/api/cumplimiento?${params.toString()}`, { credentials: 'same-origin' }),
-        fetch(`/api/cumplimiento/observaciones?anio=${anio}&mes=${mes}`, { credentials: 'same-origin' }),
+        fetch(`/api/cumplimiento?${params.toString()}${global ? '&alcance=global' : ''}`, { credentials: 'same-origin' }),
+        fetch(`/api/cumplimiento/observaciones?anio=${anio}&mes=${mes}${global ? '&alcance=global' : ''}`, { credentials: 'same-origin' }),
       ])
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
@@ -122,7 +123,7 @@ export default function CumplimientoResumen() {
     } finally {
       setCargando(false)
     }
-  }, [anio, mes, areaId, usuarioId])
+  }, [anio, mes, areaId, usuarioId, global])
 
   useEffect(() => {
     void cargar()

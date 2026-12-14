@@ -61,12 +61,12 @@ export async function resolverAccesoCliente(
 
   // `clientes` no tiene columna `empresa_id`: el aislamiento va por su área.
   const [propio] = await pool.query<RowDataPacket[]>(
-    `SELECT c.id, c.nombre, c.area_id, a.nombre AS area, c.ruc, c.correo, c.telefono,
+    `SELECT c.id, c.nombre, c.area_id, a.empresa_id, a.nombre AS area, c.ruc, c.correo, c.telefono,
             c.es_outsourcing, c.encargado_usuario_id, c.encargado, c.asistente
        FROM clientes c
        INNER JOIN areas a ON a.id = c.area_id
-      WHERE c.id = ? AND a.empresa_id = ? AND c.activo = TRUE`,
-    [clienteId, empresa.activa.id]
+      WHERE c.id = ? ${esAdministrador(usuario) ? '' : 'AND a.empresa_id = ?'} AND c.activo = TRUE`,
+    esAdministrador(usuario) ? [clienteId] : [clienteId, empresa.activa.id]
   )
   if (propio.length === 0) {
     return {
@@ -93,7 +93,7 @@ export async function resolverAccesoCliente(
   return {
     ok: true,
     usuario,
-    empresaId: empresa.activa.id,
+    empresaId: Number(propio[0].empresa_id),
     cliente: propio[0] as FilaCliente,
     areaId,
     puedeGestionar,

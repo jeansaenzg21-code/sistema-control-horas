@@ -33,9 +33,9 @@ export async function GET(request: Request) {
 
     if (new URL(request.url).searchParams.get('alcance') === 'global' && esAdmin(context.user)) {
       const columnaJefe = await tieneColumnaJefeArea()
-      const [rows] = await pool.query(`SELECT a.id, a.empresa_id, a.nombre, a.descripcion, a.activo,
+      const [rows] = await pool.query(`SELECT a.id, a.empresa_id, e.nombre AS empresa_nombre, a.nombre, a.descripcion, a.activo,
         ${columnaJefe ? 'a.jefe_id' : 'NULL AS jefe_id'}, (SELECT COUNT(*) FROM usuarios u WHERE u.area_id = a.id AND u.activo = TRUE) AS total_usuarios
-        FROM areas a ORDER BY a.activo DESC, a.nombre`)
+        FROM areas a JOIN empresa e ON e.id = a.empresa_id ORDER BY a.activo DESC, a.nombre`)
       return NextResponse.json(rows)
     }
 

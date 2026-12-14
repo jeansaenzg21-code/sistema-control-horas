@@ -11,8 +11,9 @@ type Cartera = {
   alertas: AlertaCartera[]
 }
 
-export function useCartera(global = false) {
-  const { usuario, empresaActiva } = useAuth()
+export function useCartera(globalSolicitado?: boolean) {
+  const { usuario, empresaActiva, adminVistaGlobal } = useAuth()
+  const global = globalSolicitado ?? (usuario?.rol === 'admin' && adminVistaGlobal)
   return useQuery({
     queryKey: ['cartera-clientes', empresaActiva?.id, usuario?.id, global],
     enabled: Boolean(empresaActiva && usuario),

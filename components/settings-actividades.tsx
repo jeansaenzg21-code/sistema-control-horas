@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { opcionesApi } from '@/lib/api-cliente'
 import { CheckCircle2, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { useAuth } from '@/lib/auth-context'
 
 interface ActividadCatalogo {
   id: number
@@ -14,6 +15,7 @@ interface ActividadCatalogo {
 interface AreaCatalogo {
   id: number
   nombre: string
+  empresa_nombre: string
   activo: number
   activas: number
   inactivas: number
@@ -56,6 +58,8 @@ function ordenarFilas(filas: FilaActividad[]): FilaActividad[] {
 }
 
 export function SettingsActividades() {
+  const { usuario } = useAuth()
+  const global = usuario?.rol === 'admin'
   const [catalogo, setCatalogo] = useState<Catalogo | null>(null)
   const [cargando, setCargando] = useState(true)
   const [errorCatalogo, setErrorCatalogo] = useState<string | null>(null)
@@ -79,7 +83,7 @@ export function SettingsActividades() {
     setCargando(true)
     setErrorCatalogo(null)
     try {
-      const res = await fetch('/api/tipos-actividad/catalogo', opcionesApi())
+      const res = await fetch(global ? '/api/tipos-actividad/catalogo?alcance=global' : '/api/tipos-actividad/catalogo', opcionesApi())
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         setErrorCatalogo(data.error || 'No se pudo cargar el catálogo.')
@@ -91,7 +95,7 @@ export function SettingsActividades() {
     } finally {
       setCargando(false)
     }
-  }, [])
+  }, [global])
 
   useEffect(() => {
     void cargar()
@@ -282,7 +286,7 @@ export function SettingsActividades() {
               >
                 {areas.map((area) => (
                   <option key={area.id} value={area.id}>
-                    {area.nombre}
+                    {area.empresa_nombre} · {area.nombre}
                     {area.activo ? '' : ' (desactivada)'}
                   </option>
                 ))}
@@ -361,7 +365,7 @@ export function SettingsActividades() {
                   <option value="todas">Todas las divisiones</option>
                   {areas.map((area) => (
                     <option key={area.id} value={area.id}>
-                      {area.nombre}
+                      {area.empresa_nombre} · {area.nombre}
                       {area.activo ? '' : ' (desactivada)'}
                     </option>
                   ))}
@@ -418,7 +422,7 @@ export function SettingsActividades() {
                       className="border-b border-border/60 last:border-0"
                     >
                       <td className="px-3 py-2 text-muted-foreground">
-                        {fila.area.nombre}
+                        {fila.area.empresa_nombre} · {fila.area.nombre}
                         {!fila.area.activo && (
                           <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                             desactivada

@@ -137,7 +137,7 @@ function facturableNormalizado(valor: unknown): boolean | null {
 
 export function ApprovalList({ periodo }: { periodo: PeriodoAprobaciones }) {
   const { historial } = useActividad()
-  const { usuario } = useAuth()
+  const { usuario, adminVistaGlobal } = useAuth()
   const { clientes } = useClientes()
   const esAdmin = usuario?.rol === 'admin'
   const esSupervisor = usuario?.rol === 'supervisor'
@@ -192,6 +192,7 @@ export function ApprovalList({ periodo }: { periodo: PeriodoAprobaciones }) {
       let url = '/api/aprobaciones'
       const params = new URLSearchParams()
       if (esPersonal) params.set('usuario_id', String(usuario.id))
+      if (esAdmin && adminVistaGlobal) params.set('alcance', 'global')
       if (params.toString()) url += `?${params.toString()}`
       const res = await fetch(url, { credentials: 'same-origin' })
       const data = await res.json().catch(() => ({}))
@@ -205,7 +206,7 @@ export function ApprovalList({ periodo }: { periodo: PeriodoAprobaciones }) {
     } finally {
       setCargando(false)
     }
-  }, [usuario, esPersonal])
+  }, [usuario, esPersonal, esAdmin, adminVistaGlobal])
 
   useEffect(() => {
     void cargarAprobaciones()

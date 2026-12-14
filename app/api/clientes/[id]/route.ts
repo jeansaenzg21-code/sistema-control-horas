@@ -35,8 +35,8 @@ export async function GET(request: Request, ctx: Contexto) {
     `SELECT c.id, c.nombre, a.nombre AS area_nombre, c.area_id, c.activo, c.es_outsourcing, c.encargado, c.asistente, c.encargado_usuario_id
        FROM clientes c
        INNER JOIN areas a ON a.id = c.area_id
-       WHERE c.id = ? AND a.empresa_id = ? AND c.activo = TRUE`,
-    [clienteId, empresa.activa.id]
+       WHERE c.id = ? ${esAdministrador(user) ? '' : 'AND a.empresa_id = ?'} AND c.activo = TRUE`,
+    esAdministrador(user) ? [clienteId] : [clienteId, empresa.activa.id]
   )
 
   const cliente = filas[0]

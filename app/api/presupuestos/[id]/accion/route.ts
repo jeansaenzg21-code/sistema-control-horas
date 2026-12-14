@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
+import pool from '@/lib/db'
+import { esAdmin } from '@/lib/excepciones'
 import { registrarAuditoria } from '@/lib/auditoria'
 import {
   activarBolsas,
@@ -38,6 +40,13 @@ export async function POST(request: Request, ctx: Contexto) {
     return NextResponse.json({ error: 'El presupuesto no es valido.' }, { status: 400 })
   }
 
+  let empresaAuditoriaId = base.empresaId
+  if (esAdmin(base.user)) {
+    const [filas] = await pool.query('SELECT empresa_id FROM presupuestos WHERE id = ? LIMIT 1', [presupuestoId])
+    const destino = (filas as Array<{ empresa_id: number }>)[0]
+    if (destino) empresaAuditoriaId = Number(destino.empresa_id)
+  }
+
   let cuerpo: Record<string, unknown>
   try {
     cuerpo = (await request.json()) as Record<string, unknown>
@@ -71,7 +80,7 @@ export async function POST(request: Request, ctx: Contexto) {
         usuario,
         justificacion,
       })
-      await registrarAuditoria({ empresaId: base.empresaId, usuarioId: base.user.id, accion: 'PRESUPUESTO_' + accion, entidad: 'presupuesto', entidadId: presupuestoId, ip: request.headers.get('x-forwarded-for') || null })
+      await registrarAuditoria({ empresaId: empresaAuditoriaId, usuarioId: base.user.id, accion: 'PRESUPUESTO_' + accion, entidad: 'presupuesto', entidadId: presupuestoId, ip: request.headers.get('x-forwarded-for') || null })
       return NextResponse.json(r, { status: r.ok ? 200 : 400 })
     }
 
@@ -100,19 +109,19 @@ export async function POST(request: Request, ctx: Contexto) {
         actor: usuario,
         motivo: justificacion,
       })
-      await registrarAuditoria({ empresaId: base.empresaId, usuarioId: base.user.id, accion: 'PRESUPUESTO_' + accion, entidad: 'presupuesto', entidadId: presupuestoId, ip: request.headers.get('x-forwarded-for') || null })
+      await registrarAuditoria({ empresaId: empresaAuditoriaId, usuarioId: base.user.id, accion: 'PRESUPUESTO_' + accion, entidad: 'presupuesto', entidadId: presupuestoId, ip: request.headers.get('x-forwarded-for') || null })
       return NextResponse.json(r, { status: r.ok ? 200 : 400 })
     }
 
     case 'APROBAR': {
       const r = await aprobarPresupuesto({ presupuestoId, usuario, justificacion })
-      await registrarAuditoria({ empresaId: base.empresaId, usuarioId: base.user.id, accion: 'PRESUPUESTO_' + accion, entidad: 'presupuesto', entidadId: presupuestoId, ip: request.headers.get('x-forwarded-for') || null })
+      await registrarAuditoria({ empresaId: empresaAuditoriaId, usuarioId: base.user.id, accion: 'PRESUPUESTO_' + accion, entidad: 'presupuesto', entidadId: presupuestoId, ip: request.headers.get('x-forwarded-for') || null })
       return NextResponse.json(r, { status: r.ok ? 200 : 400 })
     }
 
     case 'ACTIVAR_BOLSAS': {
       const r = await activarBolsas({ presupuestoId, usuario, justificacion })
-      await registrarAuditoria({ empresaId: base.empresaId, usuarioId: base.user.id, accion: 'PRESUPUESTO_' + accion, entidad: 'presupuesto', entidadId: presupuestoId, ip: request.headers.get('x-forwarded-for') || null })
+      await registrarAuditoria({ empresaId: empresaAuditoriaId, usuarioId: base.user.id, accion: 'PRESUPUESTO_' + accion, entidad: 'presupuesto', entidadId: presupuestoId, ip: request.headers.get('x-forwarded-for') || null })
       return NextResponse.json(r, { status: r.ok ? 200 : 400 })
     }
 

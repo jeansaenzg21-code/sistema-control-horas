@@ -44,7 +44,8 @@ function fechaSolicitud(presupuesto: PresupuestoLista): number {
 }
 
 export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, subtitulo: string) => void }) {
-  const { usuario, empresaActiva } = useAuth()
+  const { usuario, empresaActiva, adminVistaGlobal } = useAuth()
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const esSocio = usuario?.rol === 'socio'
 
   const { areas, cargarAreas } = useAreas()
@@ -80,10 +81,10 @@ export function ClientesAdmin({ onCabecera }: { onCabecera?: (titulo: string, su
   // Budgets tab state.
 
   const presupuestosQuery = useQuery({
-    queryKey: ['presupuestos-cartera', empresaActiva?.id, usuario?.id],
+    queryKey: ['presupuestos-cartera', empresaActiva?.id, global, usuario?.id],
     enabled: Boolean(cartera && usuario && empresaActiva),
     queryFn: async ({ signal }) => {
-      const respuesta = await fetch('/api/presupuestos?cartera=1', { signal })
+      const respuesta = await fetch(global ? '/api/presupuestos?cartera=1&alcance=global' : '/api/presupuestos?cartera=1', { signal })
       if (!respuesta.ok) throw new Error('No se pudieron cargar los presupuestos.')
       return await respuesta.json() as Record<number, PresupuestoLista[]>
     },

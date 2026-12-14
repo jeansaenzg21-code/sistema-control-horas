@@ -53,7 +53,8 @@ function Titulo(valor: string): string {
 
 export function ConsolidationTable() {
   const { areas } = useAreas()
-  const { usuario, usuarios, empresaActiva } = useAuth()
+  const { usuario, usuarios, empresaActiva, adminVistaGlobal } = useAuth()
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const jefeDeArea = usuario?.rol === 'jefe_area'
   const areaInicial = jefeDeArea && usuario?.area_id != null ? String(usuario.area_id) : ''
   const [areaId, setAreaId] = useState(areaInicial)
@@ -65,11 +66,12 @@ export function ConsolidationTable() {
   // abajo dijera "Selecciona una division": era la causa de que entrar a
   // Consolidacion tardara decenas de segundos.
   const resumenQuery = useQuery({
-    queryKey: ['consolidacion', empresaActiva?.id, usuario?.id, areaId, desde, hasta],
-    enabled: areaId !== '' && Boolean(desde) && Boolean(hasta),
+    queryKey: ['consolidacion', empresaActiva?.id, global, usuario?.id, areaId, desde, hasta],
+    enabled: (global || areaId !== '') && Boolean(desde) && Boolean(hasta),
     staleTime: 60_000,
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ area_id: areaId, desde, hasta })
+      if (global) params.set('alcance', 'global')
       const res = await fetch(`/api/consolidacion?${params.toString()}`, opcionesApi({ signal }))
       if (!res.ok) throw new Error('No se pudo cargar la consolidación.')
       return (await res.json()) as ResumenUsuario[]
@@ -89,6 +91,7 @@ export function ConsolidationTable() {
   } = useHistorialRango(desde, hasta, {
     usuarioId: usuarioSeleccionadoId,
     habilitado: usuarioSeleccionadoId != null,
+    global,
   })
 
   const gruposPorUsuario = useMemo(
@@ -219,13 +222,13 @@ export function ConsolidationTable() {
       {!jefeDeArea && (
         <div className={styles.division}>
           <label htmlFor="division-consolidacion"><Building2 size={16} aria-hidden="true" />División</label>
-          <SelectorDivision id="division-consolidacion" areas={areas} areaId={areaId} onChange={(id) => {
+          <SelectorDivision id="division-consolidacion" areas={areas} areaId={areaId} todas={global ? 'Todas las divisiones' : undefined} onChange={(id) => {
             setUsuarioSeleccionadoId(null)
             setAreaId(id)
           }} />
         </div>
       )}
-      {areaId === '' ? (
+      {areaId === '' && !global ? (
         <p className="rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
           {jefeDeArea ? 'No hay una división asignada para consultar.' : 'Selecciona una división para ver la consolidación por persona.'}
         </p>

@@ -49,6 +49,8 @@ interface AuthContextValue {
   usuarios: Usuario[]
   empresaActiva: Empresa | null
   empresasDisponibles: Empresa[]
+  adminVistaGlobal: boolean
+  verTodasEmpresas: () => void
   requiereEmpresa: boolean
   login: (credenciales: { usuario: string; password: string }) => Promise<{ ok: boolean; error?: string }>
   logout: () => void
@@ -115,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [usuario, setUsuario] = useState<Usuario | null>(null)
   const [usuarios, setUsuarios] = useState<Usuario[]>([])
   const [empresaActiva, setEmpresaActiva] = useState<Empresa | null>(null)
+  const [adminVistaGlobal, setAdminVistaGlobal] = useState(true)
   const [empresasDisponibles, setEmpresasDisponibles] = useState<Empresa[]>([])
   const [requiereEmpresa, setRequiereEmpresa] = useState(false)
   const [cargando, setCargando] = useState(true)
@@ -128,7 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (peticionUsuariosRef.current) return peticionUsuariosRef.current
     const peticion = (async () => {
       try {
-        const data = await fetch('/api/usuarios', opcionesApi())
+        const data = await fetch(usuario?.rol === 'admin' && adminVistaGlobal ? '/api/usuarios?alcance=global' : '/api/usuarios', opcionesApi())
         if (!data.ok) {
           setUsuarios([])
           return
@@ -141,7 +144,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })()
     peticionUsuariosRef.current = peticion.finally(() => { peticionUsuariosRef.current = null })
     return peticionUsuariosRef.current
-  }, [])
+  }, [usuario?.rol, adminVistaGlobal])
+
+  useEffect(() => { if (usuario?.rol === 'admin') void cargarUsuarios() }, [usuario?.rol, adminVistaGlobal, cargarUsuarios])
 
   const cargarContextoEmpresa = useCallback(async (): Promise<boolean> => {
     try {
@@ -283,6 +288,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (!res.ok) return { ok: false, error: data.error || 'No se pudo ingresar a la empresa.' }
       setEmpresaActiva(normalizeEmpresa(data.empresa_activa ?? {}))
+      setAdminVistaGlobal(false)
       setUsuario((actual) => actual ? { ...actual, empresa_id: empresaId } : actual)
       setRequiereEmpresa(false)
       // Una carga iniciada en la empresa anterior no debe sustituir el personal
@@ -294,6 +300,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { ok: false, error: 'No se pudo conectar al servidor.' }
     }
   }, [cargarUsuarios])
+
+  const verTodasEmpresas = useCallback(() => setAdminVistaGlobal(true), [])
 
   const logout = useCallback(() => {
     fetch('/api/auth/session', opcionesApi({ method: 'DELETE' })).catch(() => {})
@@ -310,6 +318,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cargando,
       usuarios,
       empresaActiva,
+      adminVistaGlobal,
+      verTodasEmpresas,
       empresasDisponibles,
       requiereEmpresa,
       login,

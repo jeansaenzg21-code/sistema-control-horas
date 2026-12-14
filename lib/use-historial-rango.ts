@@ -49,11 +49,12 @@ export function useHistorialRango(
     usuarioId?: number | null
     soloPropias?: boolean
     todaEmpresa?: boolean
+    global?: boolean
     /** Permite no pedir nada hasta que la pantalla tenga todo lo necesario. */
     habilitado?: boolean
   } = {}
 ): ResultadoRango {
-  const { usuarioId = null, todaEmpresa = false, habilitado = true } = opciones
+  const { usuarioId = null, todaEmpresa = false, global = false, habilitado = true } = opciones
   const [registros, setRegistros] = useState<Actividad[]>([])
   const [cargando, setCargando] = useState(false)
   const [completo, setCompleto] = useState(true)
@@ -61,7 +62,7 @@ export function useHistorialRango(
   const [disparo, setDisparo] = useState(0)
   const pedidoRef = useRef(0)
 
-  const clave = `${desde}|${hasta}|${usuarioId ?? ''}|${todaEmpresa ? 'todos' : 'propios'}`
+  const clave = `${desde}|${hasta}|${usuarioId ?? ''}|${todaEmpresa ? 'todos' : 'propios'}|${global ? 'global' : 'empresa'}`
 
   const cargar = useCallback(async () => {
     if (!habilitado) {
@@ -130,6 +131,7 @@ export function useHistorialRango(
           params.set('hasta', hasta)
         }
         if (!todaEmpresa && usuarioId != null) params.set('usuario_id', String(usuarioId))
+        if (global) params.set('alcance', 'global')
         const url = `/api/actividades?${params.toString()}`
         const res = await fetch(url, opcionesApi())
         if (!res.ok) break

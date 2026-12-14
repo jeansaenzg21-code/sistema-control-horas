@@ -12,12 +12,13 @@ const nombreMes = new Intl.DateTimeFormat('es-PE', { month: 'short', timeZone: '
 const escalaHoras = new Intl.NumberFormat('es-PE')
 
 export function EvolucionCartera() {
-  const { usuario, empresaActiva } = useAuth()
+  const { usuario, empresaActiva, adminVistaGlobal } = useAuth()
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const evolucion = useQuery({
-    queryKey: ['cartera-evolucion-mensual', empresaActiva?.id, usuario?.id],
+    queryKey: ['cartera-evolucion-mensual', empresaActiva?.id, usuario?.id, global],
     enabled: Boolean(empresaActiva && usuario),
     queryFn: async ({ signal }) => {
-      const respuesta = await fetch('/api/clientes/cartera?evolucion=1', opcionesApi({ signal }))
+      const respuesta = await fetch(`/api/clientes/cartera?evolucion=1${global ? '&alcance=global' : ''}`, opcionesApi({ signal }))
       if (!respuesta.ok) throw new Error('No se pudo cargar la evolución de horas.')
       return await respuesta.json() as Mes[]
     },

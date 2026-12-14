@@ -419,11 +419,19 @@ async function crearObservacionCumplimiento(
     if (!validado.ok) {
       return NextResponse.json({ error: validado.error }, { status: validado.status })
     }
+    let empresaDestinoId = context.activa.id
+    if (esAdministrador(user)) {
+      const [filas] = await pool.query(
+        'SELECT ar.empresa_id FROM usuarios u JOIN areas ar ON ar.id = u.area_id WHERE u.id = ? LIMIT 1',
+        [validado.valor.usuario_id],
+      )
+      empresaDestinoId = Number((filas as Array<{ empresa_id: number }>)[0]?.empresa_id ?? context.activa.id)
+    }
     const destino = await validarDestinoParaCumplimiento(
       pool,
       user,
       validado.valor.usuario_id,
-      context.activa.id,
+      empresaDestinoId,
     )
     if (!destino) {
       return NextResponse.json(
@@ -439,21 +447,21 @@ async function crearObservacionCumplimiento(
       periodo_anio: validado.valor.anio,
       periodo_mes: validado.valor.mes,
       autor_id: user.id,
-      empresa_id: context.activa.id,
+      empresa_id: empresaDestinoId,
       visibilidad: validado.valor.visibilidad,
       tipo: 'OBSERVACION',
       contenido: validado.valor.contenido,
       estado_atencion: 'ABIERTA',
       parent_id: null,
     })
-    const timeline = await obtenerObservacionCreada(observacionId, context.activa.id)
+    const timeline = await obtenerObservacionCreada(observacionId, empresaDestinoId)
     if (!timeline) {
       return NextResponse.json({ error: 'No se pudo recuperar la observación.' }, { status: 500 })
     }
     if (validado.valor.visibilidad === 'TRABAJADOR') {
       await notificarObservacionVisible(timeline)
     }
-    const fila = await obtenerObservacionCumplimiento(pool, observacionId, context.activa.id)
+    const fila = await obtenerObservacionCumplimiento(pool, observacionId, empresaDestinoId)
     if (!fila) {
       return NextResponse.json({ error: 'No se pudo recuperar la observación.' }, { status: 500 })
     }
@@ -477,6 +485,7 @@ export async function GET(request: Request) {
     }
 
     const { searchParams } = new URL(request.url)
+    const global = searchParams.get('alcance') === 'global' && esAdministrador(user)
     const anio = Number(searchParams.get('anio'))
     const mes = Number(searchParams.get('mes'))
     const errorPeriodo = validarPeriodo(anio, mes)
@@ -510,12 +519,12 @@ export async function GET(request: Request) {
     }
 
     const condiciones = [
-      'o.empresa_id = ?',
+      ...(global ? [] : ['o.empresa_id = ?']),
       "o.modulo = 'CUMPLIMIENTO'",
       'o.periodo_anio = ?',
       'o.periodo_mes = ?',
     ]
-    const parametros: Array<string | number> = [context.activa.id, anio, mes]
+    const parametros: Array<string | number> = global ? [anio, mes] : [context.activa.id, anio, mes]
     if (usuarioId != null) {
       condiciones.push('o.usuario_destino_id = ?')
       parametros.push(usuarioId)

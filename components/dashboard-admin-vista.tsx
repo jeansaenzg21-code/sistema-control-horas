@@ -24,6 +24,7 @@ type Props = {
   error: boolean
   metricas: readonly Metric[]
   divisiones: Division[]
+  empresas: Division[]
   integrantes: Array<{ id: number; nombre: string; correo?: string | null; area_id: number | null; rol: string }>
   cartera: PortfolioRow[]
   estados: Array<{ nombre: string; valor: number; color: string }>
@@ -35,14 +36,14 @@ type Props = {
   presupuestos: number
 }
 
-export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, reintentar, error, metricas, divisiones, integrantes, cartera, estados, facturables, noFacturables, pendientes, sinRegistro, riesgo, presupuestos }: Props) {
-  const { usuario, empresaActiva } = useAuth()
-  const global = usuario?.rol === 'admin'
+export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, reintentar, error, metricas, divisiones, empresas, integrantes, cartera, estados, facturables, noFacturables, pendientes, sinRegistro, riesgo, presupuestos }: Props) {
+  const { usuario, empresaActiva, adminVistaGlobal } = useAuth()
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const [division, setDivision] = useState<number | null>(null)
   const [fechasAbiertas, setFechasAbiertas] = useState(false)
   const [rango, setRango] = useState({ desde, hasta })
   const fecha = (valor: string) => valor.split('-').reverse().join('/')
-  const divisionActiva = division === null ? undefined : divisiones.find((fila) => fila.id === division)
+  const divisionActiva = division == null || division === -1 ? undefined : divisiones.find((fila) => fila.id === division)
   const horasDivision = useQuery({
     queryKey: ['horas-periodo-division', global ? 'global' : empresaActiva?.id, usuario?.id, divisionActiva?.id, desde, hasta],
     enabled: Boolean(divisionActiva && usuario && empresaActiva && hasta),
@@ -59,7 +60,7 @@ export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, r
     ? integrantes.filter((persona) => persona.area_id === divisionActiva.id)
       .map((persona) => ({ ...persona, nombre: primerNombreYApellido(persona.nombre, persona.correo), horas: horasDivision.data?.get(persona.id) ?? 0 }))
       .sort((a, b) => b.horas - a.horas || a.nombre.localeCompare(b.nombre, 'es'))
-    : divisiones
+    : global && division === null ? empresas : divisiones
   const columnas = Math.max(1, visibles.length)
   const anchoColumna = divisionActiva ? 120 : 80
   const maxHoras = Math.max(0, ...visibles.map((fila) => fila.horas))
@@ -124,17 +125,17 @@ export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, r
           <div className="ad-panels">
             <section className="ad-card ad-panel ad-hours-panel">
               <div className="ad-heading">
-                <h2><BarChart3 />Horas registradas por división</h2>
+                <h2><BarChart3 />Horas registradas</h2>
                 <SelectorDivision
                   etiqueta="Filtrar horas por división"
-                  todas="Todas las divisiones"
-                  areas={divisiones.flatMap(({ id, nombre }) => id === null ? [] : [{ id, nombre }])}
-                  areaId={divisionActiva?.id == null ? '' : String(divisionActiva.id)}
+                  todas={global ? 'Por empresa' : 'Todas las divisiones'}
+                  areas={global ? [{ id: -1, nombre: 'Todas las divisiones' }, ...divisiones.flatMap(({ id, nombre }) => id === null ? [] : [{ id, nombre }])] : divisiones.flatMap(({ id, nombre }) => id === null ? [] : [{ id, nombre }])}
+                  areaId={division == null ? '' : String(division)}
                   onChange={(id) => setDivision(id ? Number(id) : null)}
                 />
               </div>
               <p className="px-4 text-xs text-muted-foreground">
-                {divisionActiva ? `Del ${fecha(desde)} al ${fecha(hasta)} · ${visibles.length} integrantes` : `${divisiones.length} divisiones · incluye las que tienen 0 horas`}
+                {divisionActiva ? `Del ${fecha(desde)} al ${fecha(hasta)} · ${visibles.length} integrantes` : global && division === null ? `${empresas.length} empresas · del ${fecha(desde)} al ${fecha(hasta)}` : `${divisiones.length} divisiones · incluye las que tienen 0 horas`}
               </p>
               {divisionActiva && horasDivision.isError ? (
                 <p className="ad-empty" role="alert">{horasDivision.error.message} <button type="button" className="underline" onClick={() => void horasDivision.refetch()}>Reintentar</button></p>

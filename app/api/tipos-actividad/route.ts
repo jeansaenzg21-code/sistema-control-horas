@@ -93,8 +93,8 @@ export async function POST(request: Request) {
     const codigo = String(body.codigo ?? '').trim().toUpperCase().slice(0, 32) || null
 
     const [areas] = await pool.query(
-      'SELECT id FROM areas WHERE id = ? AND empresa_id = ? LIMIT 1',
-      [areaId, context.activa.id]
+      'SELECT id FROM areas WHERE id = ? LIMIT 1',
+      [areaId]
     )
     if ((areas as unknown[]).length === 0) {
       return NextResponse.json({ error: 'División no encontrada.' }, { status: 404 })

@@ -20,7 +20,7 @@ interface HeaderProps {
 }
 
 export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }: HeaderProps) {
-  const { usuario, empresaActiva, empresasDisponibles, entrarEnEmpresa, logout, recargarContextoEmpresa, cargarUsuarios } = useAuth()
+  const { usuario, empresaActiva, empresasDisponibles, adminVistaGlobal, verTodasEmpresas, entrarEnEmpresa, logout, recargarContextoEmpresa, cargarUsuarios } = useAuth()
   const { notificaciones, noLeidas, marcarLeida, marcarTodasLeidas } = useNotificaciones()
   const rolVisible = usuario?.rol === 'admin' ? 'Administrador'
     : usuario?.rol === 'jefe_area' ? 'Jefe de área'
@@ -98,7 +98,7 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
   }
 
   const cambiarEmpresa = async (empresaId: number) => {
-    if (cambiandoEmpresa || empresaId === empresaActiva?.id) return
+    if (cambiandoEmpresa || (empresaId === empresaActiva?.id && !adminVistaGlobal)) return
     setCambiandoEmpresa(true)
     setErrorVista('')
     try {
@@ -106,7 +106,6 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
       if (!resultado.ok) throw new Error(resultado.error || 'No se pudo cambiar de empresa.')
       await cargarUsuarios()
       setMenuUsuarioAbierto(false)
-      router.push('/')
       router.refresh()
     } catch (fallo) {
       setErrorVista(fallo instanceof Error ? fallo.message : 'No se pudo cambiar de empresa.')
@@ -138,6 +137,16 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
 
       <div className="flex items-center gap-1 sm:gap-3">
         {actions && <div className="app-header-actions">{actions}</div>}
+
+        {usuario?.rol === 'admin' && empresasDisponibles.length > 0 && <label className="hidden items-center gap-2 text-xs text-muted-foreground md:flex">
+          <span>Empresa</span>
+          <select aria-label="Filtrar módulos por empresa" value={adminVistaGlobal ? '' : empresaActiva?.id ?? ''} disabled={cambiandoEmpresa}
+            onChange={(evento) => { if (!evento.target.value) verTodasEmpresas(); else void cambiarEmpresa(Number(evento.target.value)) }}
+            className="max-w-48 rounded-lg border border-border bg-background px-2 py-1.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-violet-500/50 disabled:opacity-50">
+            <option value="">Todas las empresas</option>
+            {empresasDisponibles.map((empresa) => <option key={empresa.id} value={empresa.id}>{empresa.nombre}</option>)}
+          </select>
+        </label>}
 
         <div className="app-header-notifications relative" ref={contenedorNotifRef}>
           <button
@@ -242,12 +251,13 @@ export function Header({ title, subtitle, onAbrirMenu, actions, onVolverMovil }:
               </div>
 
               <div className="p-1">
-                {usuario.rol === 'socio' && empresasDisponibles.length > 1 && (
+                {(usuario.rol === 'socio' && empresasDisponibles.length > 1 || usuario.rol === 'admin' && empresasDisponibles.length > 0) && (
                   <div className="px-3 py-2">
-                    <label htmlFor="socio-empresa" className="mb-1 block text-xs text-muted-foreground">Empresa</label>
-                    <select id="socio-empresa" value={empresaActiva?.id ?? ''} disabled={cambiandoEmpresa}
-                      onChange={(evento) => void cambiarEmpresa(Number(evento.target.value))}
+                    <label htmlFor="perfil-empresa" className="mb-1 block text-xs text-muted-foreground">Empresa</label>
+                    <select id="perfil-empresa" value={usuario.rol === 'admin' && adminVistaGlobal ? '' : empresaActiva?.id ?? ''} disabled={cambiandoEmpresa}
+                      onChange={(evento) => { if (!evento.target.value) verTodasEmpresas(); else void cambiarEmpresa(Number(evento.target.value)) }}
                       className="w-full rounded-lg border border-border bg-background px-2 py-2 text-sm text-foreground">
+                      {usuario.rol === 'admin' && <option value="">Todas las empresas</option>}
                       {empresasDisponibles.map((empresa) => <option key={empresa.id} value={empresa.id}>{empresa.nombre}</option>)}
                     </select>
                   </div>

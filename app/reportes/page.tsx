@@ -25,7 +25,8 @@ function rangoDelMes(): FiltrosReporte {
 }
 
 export default function Reportes() {
-  const { usuario, empresaActiva, cargando } = useAuth()
+  const { usuario, empresaActiva, cargando, adminVistaGlobal } = useAuth()
+  const global = usuario?.rol === 'admin' && adminVistaGlobal
   const router = useRouter()
   const [filtros, setFiltros] = useState(rangoDelMes)
   const [exportando, setExportando] = useState(false)
@@ -40,11 +41,12 @@ export default function Reportes() {
   }, [cargando, usuario, router])
 
   const consulta = useQuery({
-    queryKey: ['reportes', empresaActiva?.id, usuario?.id, usuario?.rol, usuario?.area_id, area, filtros.desde, filtros.hasta],
+    queryKey: ['reportes', empresaActiva?.id, global, usuario?.id, usuario?.rol, usuario?.area_id, area, filtros.desde, filtros.hasta],
     enabled: Boolean(empresaActiva && usuario && usuario.rol !== 'personal' && rangoValido),
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({ desde: filtros.desde, hasta: filtros.hasta, limite: String(FILAS_POR_CONSULTA) })
       if (area) params.set('area_id', area)
+      if (global) params.set('alcance', 'global')
       const registros = new Map<number, Actividad>()
       for (let offset = 0; offset <= TOPE_REPORTE; offset += FILAS_POR_CONSULTA) {
         params.set('offset', String(offset))
