@@ -15,7 +15,7 @@ import { notifyActivityChange } from '@/lib/events'
 import { notificarRevisoresActividad } from '@/lib/notificaciones'
 import { notificarBolsaHorasPorId } from '@/lib/bolsa-alertas'
 import { cruzaRefrigerio, esHorarioRefrigerio } from '@/lib/refrigerio'
-import { esAreaAdministracion, subramaDeActividad } from '@/lib/administracion-subramas'
+import { esAreaAdministracion, leerActividadesExcluidas, normalizarNombreActividad, subramaDeActividad } from '@/lib/administracion-subramas'
 
 async function tieneColumnaProyecto(): Promise<boolean> {
   return (await columnaExiste('actividades', 'proyecto_id')) && (await estructuraProyectosDisponible())
@@ -203,11 +203,15 @@ const subrama = esAreaAdministracion(tipo.area_nombre) ? subramaDeActividad(tipo
 if (subrama) {
   const [tabla] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS total FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'administracion_usuario_subramas'")
   if (Number(tabla[0]?.total ?? 0) > 0) {
+    const tieneExclusiones = await columnaExiste('administracion_usuario_subramas', 'actividades_excluidas')
     const [permiso] = await pool.query<RowDataPacket[]>(
-      'SELECT usuario_id FROM administracion_usuario_subramas WHERE usuario_id = ? AND subrama = ? LIMIT 1',
+      `SELECT usuario_id, ${tieneExclusiones ? 'actividades_excluidas' : 'NULL AS actividades_excluidas'} FROM administracion_usuario_subramas WHERE usuario_id = ? AND subrama = ? LIMIT 1`,
       [usuarioObjetivoId, subrama]
     )
     if (!permiso.length) return NextResponse.json({ error: `Esta actividad requiere la subrama ${subrama}.` }, { status: 403 })
+    if (leerActividadesExcluidas(permiso[0].actividades_excluidas).some((nombre) => normalizarNombreActividad(nombre) === normalizarNombreActividad(tipo.nombre))) {
+      return NextResponse.json({ error: 'Esta actividad no está asignada a la persona.' }, { status: 403 })
+    }
   }
 }
 

@@ -5,7 +5,7 @@ import { esAdmin } from '@/lib/excepciones'
 import { esJefeDeArea, esPersonal } from '@/lib/permisos'
 import { columnaExiste } from '@/lib/esquema'
 import { claveTexto } from '@/lib/actividades/catalogo-excel'
-import { esAreaAdministracion, subramaDeActividad } from '@/lib/administracion-subramas'
+import { esAreaAdministracion, leerActividadesExcluidas, normalizarNombreActividad, subramaDeActividad } from '@/lib/administracion-subramas'
 
 export async function GET(request: Request) {
   try {
@@ -65,11 +65,12 @@ export async function GET(request: Request) {
       if (esAreaAdministracion(nombreArea)) {
         const [tabla] = await pool.query("SELECT COUNT(*) AS total FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'administracion_usuario_subramas'")
         if (Number((tabla as Array<{ total: number }>)[0]?.total ?? 0) > 0) {
-          const [asignaciones] = await pool.query('SELECT subrama FROM administracion_usuario_subramas WHERE usuario_id = ?', [user.id])
-          const permitidas = new Set((asignaciones as Array<{ subrama: string }>).map((fila) => fila.subrama))
+          const tieneExclusiones = await columnaExiste('administracion_usuario_subramas', 'actividades_excluidas')
+          const [asignaciones] = await pool.query(`SELECT subrama, ${tieneExclusiones ? 'actividades_excluidas' : 'NULL AS actividades_excluidas'} FROM administracion_usuario_subramas WHERE usuario_id = ?`, [user.id])
+          const porSubrama = new Map((asignaciones as Array<{ subrama: string; actividades_excluidas: unknown }>).map((fila) => [fila.subrama, leerActividadesExcluidas(fila.actividades_excluidas)]))
           return NextResponse.json((rows as Array<{ nombre: string }>).filter((tipo) => {
             const rama = subramaDeActividad(tipo.nombre)
-            return !rama || permitidas.has(rama)
+            return !rama || (porSubrama.has(rama) && !porSubrama.get(rama)?.some((nombre) => normalizarNombreActividad(nombre) === normalizarNombreActividad(tipo.nombre)))
           }))
         }
       }

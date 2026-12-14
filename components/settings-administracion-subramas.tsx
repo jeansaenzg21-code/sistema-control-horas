@@ -1,19 +1,20 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { NOMBRES_SUBRAMAS, SUBRAMAS_ADMINISTRACION, type SubramaAdministracion } from '@/lib/administracion-subramas'
+import { NOMBRES_SUBRAMAS, SUBRAMAS_ADMINISTRACION, leerActividadesExcluidas, normalizarNombreActividad, type SubramaAdministracion } from '@/lib/administracion-subramas'
 import { opcionesApi } from '@/lib/api-cliente'
 
 type Persona = { id: number; nombre: string; area_id: number; empresa_nombre: string }
-type Asignacion = { usuario_id: number; subrama: string }
+type Asignacion = { usuario_id: number; subrama: string; actividades_excluidas: string | string[] | null }
 type Area = { id: number; nombre: string; empresa_nombre: string; actividades: Array<{ nombre: string }> }
 type Respuesta = { areas: Area[]; administracion: { personal: Persona[]; asignaciones: Asignacion[]; disponible: boolean } }
-const normalizar = (texto: string) => texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+const normalizar = normalizarNombreActividad
 
 export function SettingsAdministracionSubramas() {
   const [datos, setDatos] = useState<Respuesta | null>(null)
   const [personaId, setPersonaId] = useState<number | null>(null)
   const [seleccion, setSeleccion] = useState<SubramaAdministracion[]>([])
+  const [actividadesSeleccionadas, setActividadesSeleccionadas] = useState<Partial<Record<SubramaAdministracion, string[]>>>({})
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
@@ -29,7 +30,15 @@ export function SettingsAdministracionSubramas() {
 
   const elegir = (id: number) => {
     setPersonaId(id)
-    setSeleccion((datos?.administracion.asignaciones ?? []).filter((fila) => Number(fila.usuario_id) === id).map((fila) => fila.subrama).filter((rama): rama is SubramaAdministracion => NOMBRES_SUBRAMAS.includes(rama as SubramaAdministracion)))
+    const anteriores = (datos?.administracion.asignaciones ?? []).filter((fila) => Number(fila.usuario_id) === id)
+    setSeleccion(anteriores.map((fila) => fila.subrama).filter((rama): rama is SubramaAdministracion => NOMBRES_SUBRAMAS.includes(rama as SubramaAdministracion)))
+    const detalle: Partial<Record<SubramaAdministracion, string[]>> = {}
+    for (const rama of NOMBRES_SUBRAMAS) {
+      const anterior = anteriores.find((fila) => fila.subrama === rama)
+      const excluidas = leerActividadesExcluidas(anterior?.actividades_excluidas)
+      detalle[rama] = SUBRAMAS_ADMINISTRACION[rama].filter((actividad) => !excluidas.some((excluida) => normalizar(excluida) === normalizar(actividad)))
+    }
+    setActividadesSeleccionadas(detalle)
     setError(''); setMensaje('')
   }
   const persona = datos?.administracion.personal.find((fila) => fila.id === personaId)
@@ -40,7 +49,7 @@ export function SettingsAdministracionSubramas() {
     if (!personaId) return
     setOcupado(true); setError(''); setMensaje('')
     try {
-      const res = await fetch('/api/tipos-actividad/catalogo', opcionesApi({ method: 'POST', body: { usuario_id: personaId, subramas: seleccion } }))
+      const res = await fetch('/api/tipos-actividad/catalogo', opcionesApi({ method: 'POST', body: { usuario_id: personaId, subramas: seleccion, actividades: actividadesSeleccionadas } }))
       const body = await res.json().catch(() => ({})) as { error?: string }
       if (!res.ok) throw new Error(body.error || 'No se pudieron guardar las subramas.')
       await cargar()
@@ -76,7 +85,7 @@ export function SettingsAdministracionSubramas() {
       </select>
     </label>
     {persona && <div className="mt-4 space-y-4">
-      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{NOMBRES_SUBRAMAS.map((rama) => <label key={rama} className="rounded-lg border border-border bg-muted/20 p-3 text-sm"><span className="flex items-center gap-2 font-medium"><input type="checkbox" className="accent-violet-600" checked={seleccion.includes(rama)} onChange={() => setSeleccion((actual) => actual.includes(rama) ? actual.filter((item) => item !== rama) : [...actual, rama])} />{rama}</span><span className="mt-2 block text-xs text-muted-foreground">{SUBRAMAS_ADMINISTRACION[rama].join(' · ')}</span></label>)}</div>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{NOMBRES_SUBRAMAS.map((rama) => <div key={rama} className="rounded-lg border border-border bg-muted/20 p-3 text-sm"><label className="flex items-center gap-2 font-medium"><input type="checkbox" className="accent-violet-600" checked={seleccion.includes(rama)} onChange={() => setSeleccion((actual) => actual.includes(rama) ? actual.filter((item) => item !== rama) : [...actual, rama])} />{rama}</label><div className="mt-3 space-y-2 border-t border-border pt-3">{SUBRAMAS_ADMINISTRACION[rama].map((actividad) => <label key={actividad} className={`flex items-start gap-2 text-xs ${seleccion.includes(rama) ? 'text-foreground' : 'text-muted-foreground'}`}><input type="checkbox" className="mt-0.5 accent-violet-600" disabled={!seleccion.includes(rama)} checked={(actividadesSeleccionadas[rama] ?? [...SUBRAMAS_ADMINISTRACION[rama]]).includes(actividad)} onChange={() => setActividadesSeleccionadas((actual) => { const previas = actual[rama] ?? [...SUBRAMAS_ADMINISTRACION[rama]]; return { ...actual, [rama]: previas.includes(actividad) ? previas.filter((item) => item !== actividad) : [...previas, actividad] } })} /><span>{actividad}</span></label>)}</div></div>)}</div>
       <div className="flex flex-wrap items-center gap-2"><button type="button" disabled={ocupado} onClick={() => void guardar()} className="rounded-lg bg-violet-700 px-4 py-2 text-sm text-white disabled:opacity-50">Guardar asignación</button>{faltantes.length > 0 && <button type="button" disabled={ocupado} onClick={() => void registrarActividades()} className="rounded-lg border border-violet-500/50 px-4 py-2 text-sm text-violet-300 disabled:opacity-50">Registrar {faltantes.length} actividades faltantes en esta división</button>}</div>
     </div>}
   </section>
