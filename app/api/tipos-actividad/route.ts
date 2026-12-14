@@ -5,6 +5,7 @@ import { esAdmin } from '@/lib/excepciones'
 import { esJefeDeArea, esPersonal } from '@/lib/permisos'
 import { columnaExiste } from '@/lib/esquema'
 import { claveTexto } from '@/lib/actividades/catalogo-excel'
+import { esAreaAdministracion, subramaDeActividad } from '@/lib/administracion-subramas'
 
 export async function GET(request: Request) {
   try {
@@ -58,6 +59,21 @@ export async function GET(request: Request) {
     query += ' ORDER BY ta.es_general DESC, ta.codigo IS NULL, ta.codigo, ta.nombre'
 
     const [rows] = await pool.query(query, params)
+    if (areaId != null && Number(user.area_id) === Number(areaId) && !esAdmin(user)) {
+      const [areaFilas] = await pool.query('SELECT nombre FROM areas WHERE id = ? LIMIT 1', [areaId])
+      const nombreArea = String((areaFilas as Array<{ nombre: string }>)[0]?.nombre ?? '')
+      if (esAreaAdministracion(nombreArea)) {
+        const [tabla] = await pool.query("SELECT COUNT(*) AS total FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'administracion_usuario_subramas'")
+        if (Number((tabla as Array<{ total: number }>)[0]?.total ?? 0) > 0) {
+          const [asignaciones] = await pool.query('SELECT subrama FROM administracion_usuario_subramas WHERE usuario_id = ?', [user.id])
+          const permitidas = new Set((asignaciones as Array<{ subrama: string }>).map((fila) => fila.subrama))
+          return NextResponse.json((rows as Array<{ nombre: string }>).filter((tipo) => {
+            const rama = subramaDeActividad(tipo.nombre)
+            return !rama || permitidas.has(rama)
+          }))
+        }
+      }
+    }
     return NextResponse.json(rows)
   } catch (error) {
     console.error('Error al obtener tipos de actividad:', error)

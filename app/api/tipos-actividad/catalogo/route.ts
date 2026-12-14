@@ -3,6 +3,22 @@ import pool from '@/lib/db'
 import { getEmpresaContext, getUserFromRequest } from '@/lib/auth'
 import { esAdmin } from '@/lib/excepciones'
 import { columnaExiste } from '@/lib/esquema'
+import { NOMBRES_SUBRAMAS } from '@/lib/administracion-subramas'
+import type { RowDataPacket } from 'mysql2/promise'
+
+async function subramasDisponibles() {
+  const [filas] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS total FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'administracion_usuario_subramas'")
+  return Number(filas[0]?.total ?? 0) > 0
+}
+
+async function prepararSubramas() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS administracion_usuario_subramas (
+    usuario_id INT NOT NULL,
+    subrama VARCHAR(60) NOT NULL,
+    PRIMARY KEY (usuario_id, subrama),
+    CONSTRAINT fk_administracion_subramas_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+  )`)
+}
 
 /**
  * Resumen del catálogo de actividades por división.
@@ -41,7 +57,7 @@ export async function GET(request: Request) {
                 SELECT DISTINCT tipo_actividad_id FROM actividades
               )), 0) AS en_uso
          FROM areas ar
-         JOIN empresas emp ON emp.id = ar.empresa_id
+         JOIN empresa emp ON emp.id = ar.empresa_id
          LEFT JOIN tipos_actividad ta ON ta.area_id = ar.id AND ta.es_general = FALSE
         WHERE ${global ? '1 = 1' : 'ar.empresa_id = ?'}
         GROUP BY ar.id, ar.nombre, ar.activo, emp.nombre
@@ -82,13 +98,55 @@ export async function GET(request: Request) {
       actividades: actividadesPorArea.get(Number(area.id)) ?? [],
     }))
 
+    const [personal] = await pool.query<RowDataPacket[]>(
+      `SELECT u.id, u.nombre, u.area_id, a.nombre AS area_nombre, e.nombre AS empresa_nombre
+       FROM usuarios u JOIN areas a ON a.id = u.area_id JOIN empresa e ON e.id = a.empresa_id
+       WHERE LOWER(REPLACE(a.nombre, 'ó', 'o')) = 'administracion' AND u.activo = TRUE
+         AND u.rol IN ('PERSONAL', 'JEFE_AREA') ORDER BY e.nombre, u.nombre`
+    )
+    const tieneSubramas = await subramasDisponibles()
+    const asignaciones = tieneSubramas
+      ? (await pool.query<RowDataPacket[]>('SELECT usuario_id, subrama FROM administracion_usuario_subramas'))[0]
+      : []
+
     return NextResponse.json({
       conCodigo: hayCodigo,
       areas,
       generales: generalesFilas,
+      administracion: { personal, asignaciones, disponible: tieneSubramas },
     })
   } catch (error) {
     console.error('Error al obtener el catálogo de actividades:', error)
     return NextResponse.json({ error: 'Error interno del servidor.' }, { status: 500 })
   }
+}
+
+export async function POST(request: Request) {
+  const user = await getUserFromRequest(request)
+  if (!user || !esAdmin(user)) return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
+  try { await prepararSubramas() }
+  catch { return NextResponse.json({ error: 'No se pudo preparar la tabla de subramas. Aplica administracion-subramas.sql.' }, { status: 503 }) }
+  const body = await request.json().catch(() => ({})) as { usuario_id?: unknown; subramas?: unknown }
+  const usuarioId = Number(body.usuario_id)
+  const subramas = Array.isArray(body.subramas) ? body.subramas : []
+  if (!Number.isInteger(usuarioId) || usuarioId <= 0 || !subramas.every((rama) => typeof rama === 'string' && NOMBRES_SUBRAMAS.includes(rama as typeof NOMBRES_SUBRAMAS[number]))) {
+    return NextResponse.json({ error: 'Selecciona una persona y subramas válidas.' }, { status: 400 })
+  }
+  const [personas] = await pool.query<RowDataPacket[]>(
+    `SELECT u.id FROM usuarios u JOIN areas a ON a.id = u.area_id
+     WHERE u.id = ? AND u.activo = TRUE AND LOWER(REPLACE(a.nombre, 'ó', 'o')) = 'administracion' LIMIT 1`, [usuarioId]
+  )
+  if (!personas.length) return NextResponse.json({ error: 'La persona no pertenece a Administración.' }, { status: 404 })
+  const db = await pool.getConnection()
+  try {
+    await db.beginTransaction()
+    await db.query('DELETE FROM administracion_usuario_subramas WHERE usuario_id = ?', [usuarioId])
+    for (const rama of [...new Set(subramas)]) await db.query('INSERT INTO administracion_usuario_subramas (usuario_id, subrama) VALUES (?, ?)', [usuarioId, rama])
+    await db.commit()
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    await db.rollback()
+    console.error('Error al asignar subramas de Administración:', error)
+    return NextResponse.json({ error: 'No se pudieron guardar las asignaciones.' }, { status: 500 })
+  } finally { db.release() }
 }

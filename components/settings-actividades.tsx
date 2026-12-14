@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { opcionesApi } from '@/lib/api-cliente'
 import { CheckCircle2, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
+import { SettingsAdministracionSubramas } from './settings-administracion-subramas'
 
 interface ActividadCatalogo {
   id: number
@@ -232,6 +233,7 @@ export function SettingsActividades() {
 
   return (
     <div className="space-y-4">
+      {global && <SettingsAdministracionSubramas />}
       <div>
         <h2 className="text-sm font-semibold text-foreground">Catálogo de actividades</h2>
         <p className="text-sm text-muted-foreground">

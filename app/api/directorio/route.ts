@@ -20,10 +20,10 @@ export async function GET(request: Request) {
     const user = await autorizado(request)
     if (!user) return NextResponse.json({ error: 'No autorizado.' }, { status: 403 })
     const [personas] = await pool.query(
-      `SELECT u.id, u.nombre, u.correo, u.cargo, u.usuario, u.activo, a.nombre AS area_nombre
+      `SELECT u.id, u.nombre, u.correo, u.cargo, u.usuario, u.activo, u.rol, a.nombre AS area_nombre
          FROM usuarios u
-         INNER JOIN areas a ON a.id = u.area_id
-        WHERE ${DIRECCION}
+         LEFT JOIN areas a ON a.id = u.area_id
+        WHERE ${DIRECCION} OR u.rol = 'SOCIO'
         ORDER BY u.activo DESC, u.nombre`
     )
     return NextResponse.json(personas, { headers: { 'Cache-Control': 'no-store' } })

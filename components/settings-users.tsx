@@ -1,9 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRightLeft, Clock, Plus, Pencil, Trash2, UserRound } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
-import { useAreas } from '@/lib/areas-context'
+import type { Area } from '@/lib/areas-context'
 import { SettingsHorario } from './settings-horario'
 import { opcionesApi } from '@/lib/api-cliente'
 
@@ -20,8 +20,8 @@ interface FormularioUsuario {
 }
 
 export function SettingsUsers({ areaId }: SettingsUsersProps) {
-  const { usuarios, usuario: actual, cargarUsuarios } = useAuth()
-  const { areas } = useAreas()
+  const { usuarios, usuario: actual, cargarUsuarios, empresasDisponibles } = useAuth()
+  const [areasTransferencia, setAreasTransferencia] = useState<Area[]>([])
   const esJefeArea = actual?.rol === 'jefe_area'
   const esAdmin = actual?.rol === 'admin'
   const [formularioAbierto, setFormularioAbierto] = useState(false)
@@ -39,6 +39,17 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
   const [areaDestino, setAreaDestino] = useState<Record<number, string>>({})
   const [transfiriendoId, setTransfiriendoId] = useState<number | null>(null)
   const [normalizandoId, setNormalizandoId] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (!esAdmin) return
+    let vigente = true
+    fetch('/api/areas?alcance=global', opcionesApi()).then(async (res) => {
+      if (!res.ok) return
+      const datos = await res.json() as Area[]
+      if (vigente) setAreasTransferencia(datos)
+    }).catch(() => undefined)
+    return () => { vigente = false }
+  }, [esAdmin])
 
   const usuariosArea = usuarios.filter((u) => u.area_id === areaId && (u.rol === 'personal' || u.rol === 'supervisor' || u.rol === 'socio') && !u.es_trainee)
   const enModoEdicion = formularioAbierto
@@ -180,8 +191,10 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
   const transferirUsuario = async (id: number, nombre: string) => {
     const destino = Number(areaDestino[id])
     if (!Number.isInteger(destino) || destino <= 0 || destino === areaId) return
-    const nombreDestino = areas.find((area) => area.id === destino)?.nombre ?? 'el área seleccionada'
-    if (!window.confirm(`¿Transferir a ${nombre} a ${nombreDestino}?`)) return
+    const area = areasTransferencia.find((item) => item.id === destino)
+    const nombreEmpresa = empresasDisponibles.find((item) => item.id === area?.empresa_id)?.nombre ?? 'empresa de destino'
+    const nombreDestino = `${nombreEmpresa} · ${area?.nombre ?? 'división seleccionada'}`
+    if (!window.confirm(`¿Transferir a ${nombre} a ${nombreDestino}? Sus actividades e historial permanecerán asociados a su cuenta.`)) return
 
     setError('')
     setExito('')
@@ -419,8 +432,8 @@ export function SettingsUsers({ areaId }: SettingsUsersProps) {
                       className="h-8 max-w-36 rounded-md border border-border bg-background px-2 text-xs text-foreground"
                     >
                       <option value="">Transferir a…</option>
-                      {areas.filter((area) => area.activo && area.id !== areaId).map((area) => (
-                        <option key={area.id} value={area.id}>{area.nombre}</option>
+                      {areasTransferencia.filter((area) => area.activo && area.id !== areaId).map((area) => (
+                        <option key={area.id} value={area.id}>{empresasDisponibles.find((empresa) => empresa.id === area.empresa_id)?.nombre ?? 'Empresa'} · {area.nombre}</option>
                       ))}
                     </select>
                     <button

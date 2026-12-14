@@ -97,15 +97,15 @@ async function soportaRol(rol: string): Promise<boolean> {
   return tipo.toUpperCase().includes(rol)
 }
 
-async function getUsuarioDeEmpresa(id: number, empresaId: number, incluirSociosGlobales = false) {
+async function getUsuarioDeEmpresa(id: number, empresaId: number, incluirGlobales = false) {
   // Los administradores tienen area_id NULL y no cuelgan de ninguna empresa por
   // área. Se incluyen para que otro administrador pueda editarlos o eliminarlos.
   const [rows] = await pool.query(
     `${seleccionarUsuario(await tieneColumnasTrainee())}
       WHERE u.id = ?
         AND (a.empresa_id = ? OR (u.area_id IS NULL AND u.rol IN ('ADMINISTRACION', 'ADMIN'))
-             OR (? = 1 AND u.rol = 'SOCIO'))`,
-    [id, empresaId, incluirSociosGlobales ? 1 : 0]
+             OR ? = 1)`,
+    [id, empresaId, incluirGlobales ? 1 : 0]
   )
   return (rows as Array<Record<string, unknown>>)[0] || null
 }
@@ -205,20 +205,18 @@ export async function PUT(
       campos.push('area_id = NULL')
     } else if (area_id != null && adminUsuario && !esAdminNuevo) {
       const nuevoArea = Number(area_id)
-      const socioDestino = rolNuevo === 'SOCIO' || String(usuarioObjetivo?.rol) === 'SOCIO'
       const [areas] = await pool.query(
-        socioDestino
-          ? 'SELECT id FROM areas WHERE id = ? AND activo = TRUE'
-          : 'SELECT id FROM areas WHERE id = ? AND empresa_id = ? AND activo = TRUE',
-        socioDestino ? [nuevoArea] : [nuevoArea, context.empresaId]
+        'SELECT id, empresa_id FROM areas WHERE id = ? AND activo = TRUE',
+        [nuevoArea]
       )
       if ((areas as unknown[]).length === 0) {
-        return NextResponse.json({ error: 'La división no pertenece a la empresa activa.' }, { status: 400 })
+        return NextResponse.json({ error: 'La división de destino no está activa.' }, { status: 400 })
       }
+      const empresaDestino = Number((areas as Array<{ empresa_id: number }>)[0].empresa_id)
       if (String(usuarioObjetivo?.rol) === 'JEFE_AREA' && await tieneColumnaJefeArea()) {
         const [areaJefe] = await pool.query(
           'SELECT jefe_id FROM areas WHERE id = ? AND empresa_id = ? AND activo = TRUE',
-          [nuevoArea, context.empresaId]
+          [nuevoArea, empresaDestino]
         )
         const jefeActual = (areaJefe as Array<{ jefe_id: number | null }>)[0]?.jefe_id
         if (jefeActual != null && jefeActual !== id) {
@@ -292,8 +290,8 @@ export async function PUT(
     await pool.query(`UPDATE usuarios SET ${campos.join(', ')} WHERE id = ?`, valores)
     if (rolNuevo === 'JEFE_AREA' && areaJefeParaAsignar != null && await tieneColumnaJefeArea()) {
       await pool.query(
-        'UPDATE areas SET jefe_id = ? WHERE id = ? AND empresa_id = ?',
-        [id, areaJefeParaAsignar, context.empresaId]
+        'UPDATE areas SET jefe_id = ? WHERE id = ?',
+        [id, areaJefeParaAsignar]
       )
     }
     if (rolNuevo && rolNuevo !== 'JEFE_AREA' && String(usuarioObjetivo?.rol) === 'JEFE_AREA' && await tieneColumnaJefeArea()) {
@@ -335,7 +333,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'No puedes eliminar tu propio usuario.' }, { status: 400 })
     }
 
-    const usuarioObjetivo = await getUsuarioDeEmpresa(id, context.empresaId)
+    const usuarioObjetivo = await getUsuarioDeEmpresa(id, context.empresaId, adminUsuario)
     if (!usuarioObjetivo) {
       return NextResponse.json({ error: 'Usuario no encontrado.' }, { status: 404 })
     }

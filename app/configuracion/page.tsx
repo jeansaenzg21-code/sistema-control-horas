@@ -8,7 +8,6 @@ import { SettingsCompanies } from '@/components/settings-companies'
 import { SettingsCompany } from '@/components/settings-company'
 import { SettingsAdmins } from '@/components/settings-admins'
 import { SettingsJefes } from '@/components/settings-jefes'
-import { SettingsSocios } from '@/components/settings-socios'
 import { SettingsDirectorio } from '@/components/settings-directorio'
 import { SettingsUsuariosArea } from '@/components/settings-usuarios-area'
 import { SettingsProfile } from '@/components/settings-profile'
@@ -26,7 +25,6 @@ const empresa: Seccion[] = [
 ]
 const globales: Seccion[] = [
   { id: 'directorio', etiqueta: 'Directorio', Icono: Users, Contenido: SettingsDirectorio },
-  { id: 'socios', etiqueta: 'Socios', Icono: Eye, Contenido: SettingsSocios },
 ]
 const perfil: Seccion = { id: 'perfil', etiqueta: 'Mi perfil', Icono: User, Contenido: SettingsProfile }
 const equipo: Seccion = { id: 'mi_area', etiqueta: 'Usuarios de mi área', Icono: Users, Contenido: SettingsUsuariosArea }
@@ -38,7 +36,7 @@ export default function Configuracion() {
   const esJefeArea = usuario?.rol === 'jefe_area'
   const esSocio = usuario?.rol === 'socio'
   const secciones = esAdmin ? [perfil, ...empresa, ...globales]
-    : esSocio ? [perfil, ...empresa.map((seccion) => seccion.id === 'empresa' ? { ...seccion, Contenido: SettingsCompany } : seccion), globales[1]]
+    : esSocio ? [perfil, ...empresa.map((seccion) => seccion.id === 'empresa' ? { ...seccion, Contenido: SettingsCompany } : seccion)]
       : esJefeArea ? [equipo, perfil] : [perfil]
   const actual = secciones.find(({ id }) => id === pestana) ?? secciones[0]
   const Contenido = actual.Contenido

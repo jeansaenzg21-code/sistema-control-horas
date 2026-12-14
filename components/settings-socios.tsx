@@ -27,7 +27,7 @@ interface FormularioSocio {
   areas: number[]
 }
 
-export function SettingsSocios() {
+export function SettingsSocios({ objetivo }: { objetivo?: { id: number; accion: 'editar' | 'eliminar' } | null }) {
   const { usuarios, usuario: actual, cargarUsuarios } = useAuth()
   const [areas, setAreas] = useState<DivisionSocio[]>([])
   const [socios, setSocios] = useState<Socio[]>([])
@@ -35,6 +35,7 @@ export function SettingsSocios() {
   const [formularioAbierto, setFormularioAbierto] = useState(false)
   const [editandoId, setEditandoId] = useState<number | null>(null)
   const formularioRef = useRef<HTMLFormElement>(null)
+  const objetivoAtendido = useRef<string | null>(null)
   const [formulario, setFormulario] = useState<FormularioSocio>({
     nombre: '', correo: '', usuario: '', cargo: '', password: '', areas: [],
   })
@@ -86,6 +87,20 @@ export function SettingsSocios() {
     setFormularioAbierto(true)
     window.requestAnimationFrame(() => formularioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
+
+  useEffect(() => {
+    if (!objetivo) return
+    const clave = `${objetivo.accion}:${objetivo.id}`
+    if (objetivoAtendido.current === clave) return
+    const socio = socios.find((item) => item.id === objetivo.id)
+    if (!socio) return
+    objetivoAtendido.current = clave
+    if (objetivo.accion === 'eliminar') { setEliminando(socio); return }
+    setEditandoId(socio.id)
+    setFormulario({ nombre: socio.nombre, correo: socio.correo || '', usuario: socio.usuario, cargo: socio.cargo || '', password: '', areas: [socio.area_id, areasSecundarias[socio.id]].filter((id): id is number => id != null) })
+    setFormularioAbierto(true)
+    window.requestAnimationFrame(() => formularioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }, [objetivo, socios, areasSecundarias])
 
   const manejarCambio = (campo: keyof FormularioSocio, valor: string) => {
     setFormulario((prev) => ({ ...prev, [campo]: valor }))

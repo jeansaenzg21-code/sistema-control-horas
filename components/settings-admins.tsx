@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Shield, ShieldCheck, Plus, Search } from 'lucide-react'
+import { Shield, ShieldCheck, Plus, Search, Pencil, Trash2 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { opcionesApi } from '@/lib/api-cliente'
 
@@ -16,6 +16,7 @@ export function SettingsAdmins() {
   const { usuarios, usuario: actual, cargarUsuarios } = useAuth()
   const [cargando, setCargando] = useState<number | null>(null)
   const [formularioAbierto, setFormularioAbierto] = useState(false)
+  const [editandoId, setEditandoId] = useState<number | null>(null)
   const [formulario, setFormulario] = useState<FormularioAdmin>({ nombre: '', correo: '', usuario: '', password: '' })
   const [error, setError] = useState('')
   const [confirmar, setConfirmar] = useState<{ usuarioExistente: { id: number; nombre: string } } | null>(null)
@@ -44,23 +45,13 @@ export function SettingsAdmins() {
     } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo asignar la vista.') }
     finally { setCargando(null) }
   }
-  const revocarVista = async (id: number) => {
-    setCargando(id)
-    setError('')
-    try {
-      const res = await fetch('/api/administradores/delegados', opcionesApi({ method: 'DELETE', body: { usuario_id: id } }))
-      const data = await res.json() as { error?: string }
-      if (!res.ok) throw new Error(data.error || 'No se pudo revocar la vista.')
-      await cargarDelegados()
-    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo revocar la vista.') }
-    finally { setCargando(null) }
-  }
 
-  const admins = usuarios.filter((u) => u.rol === 'admin')
+  const admins = usuarios.filter((u) => u.rol === 'admin' || delegados.includes(u.id))
   const inputClase = 'w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50'
 
   const limpiarFormulario = () => {
     setFormulario({ nombre: '', correo: '', usuario: '', password: '' })
+    setEditandoId(null)
     setError('')
     setConfirmar(null)
   }
@@ -69,36 +60,48 @@ export function SettingsAdmins() {
     setFormulario((prev) => ({ ...prev, [campo]: valor }))
   }
 
+  const editarAdmin = (id: number) => {
+    const persona = usuarios.find((item) => item.id === id)
+    if (!persona) return
+    setFormulario({ nombre: persona.nombre, correo: persona.correo || '', usuario: persona.usuario, password: '' })
+    setEditandoId(id)
+    setFormularioAbierto(true)
+    setError('')
+  }
+
+  const eliminarAdmin = async (id: number) => {
+    if (id === actual?.id) return
+    const persona = usuarios.find((item) => item.id === id)
+    const delegado = delegados.includes(id)
+    if (!window.confirm(delegado
+      ? `¿Quitar el acceso de administrador de ${persona?.nombre}? Su cuenta y registros se conservarán.`
+      : `¿Eliminar la cuenta de ${persona?.nombre}? Si tiene registros históricos, la eliminación se bloqueará.`)) return
+    setCargando(id); setError('')
+    try {
+      const res = await fetch(delegado ? '/api/administradores/delegados' : `/api/usuarios/${id}`, opcionesApi(delegado
+        ? { method: 'DELETE', body: { usuario_id: id } } : { method: 'DELETE' }))
+      const datos = await res.json().catch(() => ({})) as { error?: string }
+      if (!res.ok) throw new Error(datos.error || 'No se pudo eliminar el acceso.')
+      if (delegado) await cargarDelegados()
+      else await cargarUsuarios()
+    } catch (fallo) { setError(fallo instanceof Error ? fallo.message : 'No se pudo eliminar el acceso.') }
+    finally { setCargando(null) }
+  }
+
   const promover = async (userId: number) => {
     setCargando(userId)
     try {
-      const res = await fetch(`/api/usuarios/${userId}`, opcionesApi({
-        method: 'PUT',
-        body: { rol: 'admin' },
-      }))
+      const res = await fetch('/api/administradores/delegados', opcionesApi({ method: 'POST', body: { usuario_id: userId } }))
       if (res.ok) {
-        await cargarUsuarios()
+        await cargarDelegados()
         setFormularioAbierto(false)
         limpiarFormulario()
-      }
+      } else { const datos = await res.json().catch(() => ({})) as { error?: string }; setError(datos.error || 'No se pudo asignar el acceso.') }
     } finally {
       setCargando(null)
     }
   }
 
-  const revocar = async (userId: number) => {
-    if (userId === actual?.id) return
-    setCargando(userId)
-    try {
-      const res = await fetch(`/api/usuarios/${userId}`, opcionesApi({
-        method: 'PUT',
-        body: { rol: 'personal' },
-      }))
-      if (res.ok) await cargarUsuarios()
-    } finally {
-      setCargando(null)
-    }
-  }
 
   const manejarGuardar = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -108,11 +111,24 @@ export function SettingsAdmins() {
       setError('El nombre y el usuario son obligatorios.')
       return
     }
-    if (!formulario.password) {
+    if (!formulario.password && editandoId === null) {
       setError('La contraseña es obligatoria.')
       return
     }
 
+    if (editandoId !== null) {
+      setCargando(editandoId)
+      try {
+        const body: Record<string, string> = { nombre: formulario.nombre.trim(), correo: formulario.correo.trim(), usuario: formulario.usuario.trim() }
+        if (formulario.password) body.password = formulario.password
+        const res = await fetch(`/api/usuarios/${editandoId}`, opcionesApi({ method: 'PUT', body }))
+        const datos = await res.json().catch(() => ({})) as { error?: string }
+        if (!res.ok) throw new Error(datos.error || 'No se pudo actualizar el administrador.')
+        await cargarUsuarios(); setFormularioAbierto(false); limpiarFormulario()
+      } catch (fallo) { setError(fallo instanceof Error ? fallo.message : 'No se pudo actualizar el administrador.') }
+      finally { setCargando(null) }
+      return
+    }
     const correoLimpio = formulario.correo.trim().toLowerCase()
     if (correoLimpio) {
       const existente = usuarios.find((u) => u.correo.toLowerCase() === correoLimpio && u.rol !== 'admin')
@@ -154,31 +170,6 @@ export function SettingsAdmins() {
   return (
     <div className="space-y-6">
       <div className="rounded-xl border border-border bg-card p-6">
-        <div className="flex items-start gap-3">
-          <ShieldCheck size={23} className="shrink-0 text-[#a78bfa]" />
-          <div><h3 className="text-base font-semibold text-foreground">Vista de administrador para personal existente</h3>
-            <p className="mt-1 text-sm text-muted-foreground">La persona conserva su rol y división. Puede cambiar de vista desde el menú de su perfil, con acceso completo de administrador.</p></div>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-3 text-muted-foreground" />
-            <input aria-label="Buscar colaborador" value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setSeleccionado(null) }} placeholder="Buscar por nombre, usuario o división" className={`${inputClase} pl-9`} />
-          </div>
-          <select aria-label="Seleccionar colaborador" value={seleccionado ?? ''} onChange={(e) => setSeleccionado(Number(e.target.value) || null)} className={`${inputClase} min-w-[220px] flex-1`}>
-            <option value="">Selecciona una persona de la planilla</option>
-            {candidatos.map((u) => <option key={u.id} value={u.id}>{u.nombre} · {u.area_nombre || 'División'}</option>)}
-          </select>
-          <button type="button" disabled={!seleccionado || cargando != null} onClick={asignarVista} className="rounded-lg bg-[#7c3aed] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Asignar vista</button>
-        </div>
-        {delegados.length > 0 && <div className="mt-4 space-y-2">{delegados.map((id) => {
-          const u = usuarios.find((item) => item.id === id)
-          return <div key={id} className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm">
-            <span className="min-w-0 truncate text-foreground">{u?.nombre || `Usuario ${id}`} <span className="text-muted-foreground">· {u?.area_nombre || 'División'}</span></span>
-            <button type="button" disabled={cargando === id} onClick={() => revocarVista(id)} className="shrink-0 text-rose-400 disabled:opacity-50">Revocar vista</button>
-          </div>
-        })}</div>}
-        {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
-      </div>
-      <div className="rounded-xl border border-border bg-card p-6">
         <div className="flex items-start gap-4">
           <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#7c3aed]/15">
             <ShieldCheck size={24} className="text-[#a78bfa]" />
@@ -190,6 +181,13 @@ export function SettingsAdmins() {
             </p>
           </div>
         </div>
+
+        <div className="mt-4 rounded-xl border border-border bg-muted/20 p-4">
+          <h5 className="text-sm font-semibold">Asignar administrador a una persona registrada</h5>
+          <p className="mt-1 text-xs text-muted-foreground">Conserva su cuenta, división y registros. Aparecerá en la lista de administradores actuales.</p>
+          <div className="mt-3 flex flex-wrap gap-2"><div className="relative min-w-[220px] flex-1"><Search size={16} className="absolute left-3 top-3 text-muted-foreground" /><input aria-label="Buscar colaborador" value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setSeleccionado(null) }} placeholder="Buscar por nombre, usuario o división" className={`${inputClase} pl-9`} /></div><select aria-label="Seleccionar colaborador" value={seleccionado ?? ''} onChange={(e) => setSeleccionado(Number(e.target.value) || null)} className={`${inputClase} min-w-[220px] flex-1`}><option value="">Selecciona una persona de la planilla</option>{candidatos.map((u) => <option key={u.id} value={u.id}>{u.nombre} · {u.area_nombre || 'División'}</option>)}</select><button type="button" disabled={!seleccionado || cargando != null} onClick={asignarVista} className="rounded-lg bg-[#7c3aed] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Asignar administrador</button></div>
+        </div>
+        {error && <p role="alert" className="mt-3 text-sm text-rose-400">{error}</p>}
       </div>
 
       <div className="rounded-xl border border-border bg-card p-6">
@@ -197,7 +195,7 @@ export function SettingsAdmins() {
           <div>
             <h4 className="text-sm font-semibold text-foreground">Administradores actuales</h4>
             <p className="mt-1 text-xs text-muted-foreground">
-              Estos usuarios tienen permisos de administrador en el sistema.
+              Cuentas administradoras y personas de la planilla con acceso asignado.
             </p>
           </div>
           {!formularioAbierto && (
@@ -214,12 +212,12 @@ export function SettingsAdmins() {
 
         {formularioAbierto && (
           <form onSubmit={manejarGuardar} className="mt-4 rounded-xl border border-border bg-muted/30 p-4">
-            <h3 className="mb-3 text-sm font-semibold text-foreground">Nuevo administrador</h3>
+            <h3 className="mb-3 text-sm font-semibold text-foreground">{editandoId === null ? 'Nuevo administrador' : 'Editar administrador'}</h3>
 
             {confirmar && (
               <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
                 <p className="text-sm text-amber-300">
-                  El correo coincide con <strong>{confirmar.usuarioExistente.nombre}</strong>. ¿Desea promover a <strong>{confirmar.usuarioExistente.nombre}</strong> a Administrador del sistema?
+                  El correo coincide con <strong>{confirmar.usuarioExistente.nombre}</strong>. ¿Asignarle acceso de administrador conservando su cuenta y división?
                 </p>
                 <div className="mt-3 flex gap-2">
                   <button
@@ -228,7 +226,7 @@ export function SettingsAdmins() {
                     onClick={() => promover(confirmar.usuarioExistente.id)}
                     className="rounded-lg bg-[#7c3aed] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#6d28d9] disabled:opacity-50"
                   >
-                    {cargando === confirmar.usuarioExistente.id ? 'Promoviendo...' : 'Sí, promover'}
+                    {cargando === confirmar.usuarioExistente.id ? 'Asignando...' : 'Sí, asignar'}
                   </button>
                   <button
                     type="button"
@@ -273,7 +271,7 @@ export function SettingsAdmins() {
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-foreground">Contraseña</label>
+                <label className="mb-1.5 block text-sm font-medium text-foreground">Contraseña {editandoId !== null && <span className="text-muted-foreground">(vacía para conservarla)</span>}</label>
                 <input
                   type="password"
                   value={formulario.password}
@@ -295,7 +293,7 @@ export function SettingsAdmins() {
                 type="submit"
                 className="rounded-lg bg-[#7c3aed] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#7c3aed]/90"
               >
-                Crear administrador
+                {editandoId === null ? 'Crear administrador' : 'Guardar cambios'}
               </button>
               <button
                 type="button"
@@ -332,19 +330,10 @@ export function SettingsAdmins() {
                         </span>
                       )}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">{u.usuario}</p>
+                    <p className="truncate text-xs text-muted-foreground">{u.usuario}{delegados.includes(u.id) ? ` · ${u.area_nombre || 'División'}` : ''}</p>
                   </div>
                 </div>
-                {u.id !== actual?.id && (
-                  <button
-                    type="button"
-                    disabled={cargando === u.id}
-                    onClick={() => revocar(u.id)}
-                    className="rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-400 hover:border-rose-500/30 disabled:opacity-50"
-                  >
-                    Revocar admin
-                  </button>
-                )}
+                <div className="flex gap-1"><button type="button" aria-label={`Editar ${u.nombre}`} onClick={() => editarAdmin(u.id)} className="rounded-lg border border-border p-2"><Pencil size={15} /></button>{u.id !== actual?.id && <button type="button" disabled={cargando === u.id} aria-label={`Eliminar administrador ${u.nombre}`} onClick={() => void eliminarAdmin(u.id)} className="rounded-lg border border-border p-2 text-rose-400 disabled:opacity-50"><Trash2 size={15} /></button>}</div>
               </div>
             ))}
           </div>

@@ -15,6 +15,7 @@ import { notifyActivityChange } from '@/lib/events'
 import { notificarRevisoresActividad } from '@/lib/notificaciones'
 import { notificarBolsaHorasPorId } from '@/lib/bolsa-alertas'
 import { cruzaRefrigerio, esHorarioRefrigerio } from '@/lib/refrigerio'
+import { esAreaAdministracion, subramaDeActividad } from '@/lib/administracion-subramas'
 
 async function tieneColumnaProyecto(): Promise<boolean> {
   return (await columnaExiste('actividades', 'proyecto_id')) && (await estructuraProyectosDisponible())
@@ -180,7 +181,7 @@ export async function crearActividad(
 // administrador puede registrarle horas a alguien y son las suyas las que
 // cuentan.
 const [tipoValido] = await pool.query<RowDataPacket[]>(
-  `SELECT ta.id
+  `SELECT ta.id, ta.nombre, areaUsuario.nombre AS area_nombre
      FROM usuarios u
      JOIN areas areaUsuario ON areaUsuario.id = u.area_id
      JOIN tipos_actividad ta ON ta.id = ?
@@ -196,6 +197,18 @@ const [tipoValido] = await pool.query<RowDataPacket[]>(
 )
 if (tipoValido.length === 0) {
   return NextResponse.json({ error: 'El tipo de actividad no está disponible para esa división.' }, { status: 400 })
+}
+const tipo = tipoValido[0] as { nombre: string; area_nombre: string }
+const subrama = esAreaAdministracion(tipo.area_nombre) ? subramaDeActividad(tipo.nombre) : null
+if (subrama) {
+  const [tabla] = await pool.query<RowDataPacket[]>("SELECT COUNT(*) AS total FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'administracion_usuario_subramas'")
+  if (Number(tabla[0]?.total ?? 0) > 0) {
+    const [permiso] = await pool.query<RowDataPacket[]>(
+      'SELECT usuario_id FROM administracion_usuario_subramas WHERE usuario_id = ? AND subrama = ? LIMIT 1',
+      [usuarioObjetivoId, subrama]
+    )
+    if (!permiso.length) return NextResponse.json({ error: `Esta actividad requiere la subrama ${subrama}.` }, { status: 403 })
+  }
 }
 
     if (clienteId != null) {
