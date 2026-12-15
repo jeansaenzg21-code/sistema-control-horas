@@ -64,7 +64,7 @@ export function ActivityForm() {
     () => servicios.find((servicio) => servicio.id === Number(servicioId)) ?? null,
     [servicios, servicioId],
   )
-  const clienteOutsourcing = clientesVisibles.find((cliente) => cliente.id === Number(clienteId))?.es_outsourcing
+  const clienteOutsourcing = esOutsourcing && clientesVisibles.find((cliente) => cliente.id === Number(clienteId))?.es_outsourcing
   const servicioOutsourcing = servicios.find((servicio) => servicio.nombre === 'Outsourcing contable')
   useEffect(() => {
     if (clienteOutsourcing && servicioOutsourcing) setServicioId(servicioOutsourcing.id)
@@ -140,8 +140,8 @@ export function ActivityForm() {
         {bloqueOutsourcing !== 'D' && <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">Servicio</label>
           <div className="relative">
-            {clienteOutsourcing ? (
-              <input readOnly value={cargandoServicios ? 'Cargando servicio...' : servicioOutsourcing?.nombre ?? 'Outsourcing contable'}
+            {clienteOutsourcing && servicioOutsourcing ? (
+              <input readOnly value={servicioOutsourcing.nombre}
                 className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground" />
             ) : <select
               value={servicioId}

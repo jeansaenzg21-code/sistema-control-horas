@@ -28,6 +28,7 @@ import { useAuth } from '@/lib/auth-context'
 import { notifyClientesChange } from '@/lib/events'
 import { separarPresupuestosPorCliente } from '@/lib/presupuestos/separar-clientes'
 import * as XLSX from 'xlsx'
+import { esAreaOutsourcing } from '@/lib/outsourcing-actividades'
 
 type Estado = 'pendiente' | 'procesando' | 'ok' | 'error'
 
@@ -186,7 +187,8 @@ export function ImportarPresupuestosMasivo({
         const libro = XLSX.read(await archivos[0].arrayBuffer(), { type: 'array' })
         const matriz = XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[libro.SheetNames[0]], { header: 1, defval: '' })
         const indice = matriz.findIndex((fila) => fila.some((v) => String(v).trim().toLocaleLowerCase('es') === 'outsourcing'))
-        if (indice < 0) throw new Error('No se encontró la columna OUTSOURCING en el archivo.')
+        if (indice >= 0) {
+        if (!esAreaOutsourcing(usuario.area_nombre)) throw new Error('El padrón de outsourcing solo puede cargarse desde la división Outsourcing.')
         const encabezados = matriz[indice].map((v) => String(v).trim().toLocaleLowerCase('es'))
         const col = (nombre: string) => encabezados.indexOf(nombre)
         const clientes = matriz.slice(indice + 1).map((fila) => ({ nombre: String(fila[col('outsourcing')] ?? '').trim(), encargado: String(fila[col('encargado')] ?? '').trim(), asistente: String(fila[col('asistente')] ?? '').trim() })).filter((c) => c.nombre)
@@ -241,6 +243,7 @@ export function ImportarPresupuestosMasivo({
         setFase('completado'); notifyClientesChange(); onCompletado?.()
         if (inputArchivo.current) inputArchivo.current.value = ''
         return
+        }
       }
       let archivosPorCliente: File[]
       try {

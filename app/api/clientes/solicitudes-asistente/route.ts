@@ -15,7 +15,7 @@ export async function GET(request: Request) {
             u.nombre AS solicitante, s.cantidad, s.comentario, s.created_at
        FROM clientes_solicitudes_asistente s
        JOIN clientes c ON c.id = s.cliente_id AND c.es_outsourcing = TRUE
-       JOIN areas a ON a.id = c.area_id AND a.empresa_id = ? AND a.id = ?
+       JOIN areas a ON a.id = c.area_id AND LOWER(a.nombre) = 'outsourcing' AND a.empresa_id = ? AND a.id = ?
        JOIN usuarios u ON u.id = s.solicitante_id
       WHERE s.estado = 'PENDIENTE' ORDER BY s.created_at`,
     [empresa.activa.id, user.area_id]
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   const [acceso] = await pool.query<RowDataPacket[]>(
     `SELECT c.id FROM clientes c JOIN areas a ON a.id = c.area_id
       JOIN clientes_asignaciones ca ON ca.cliente_id = c.id AND ca.usuario_id = ? AND ca.funcion = 'ENCARGADO' AND ca.activo = TRUE
-     WHERE c.id = ? AND c.es_outsourcing = TRUE AND a.empresa_id = ?`,
+     WHERE c.id = ? AND c.es_outsourcing = TRUE AND LOWER(a.nombre) = 'outsourcing' AND a.empresa_id = ?`,
     [user.id, clienteId, empresa.activa.id]
   )
   if (!acceso.length) return NextResponse.json({ error: 'Solo el encargado asignado puede solicitar asistentes para este cliente.' }, { status: 403 })
@@ -53,7 +53,7 @@ export async function PATCH(request: Request) {
   const [solicitudes] = await pool.query<RowDataPacket[]>(
     `SELECT s.id, s.cliente_id, c.area_id FROM clientes_solicitudes_asistente s
       JOIN clientes c ON c.id = s.cliente_id JOIN areas a ON a.id = c.area_id
-     WHERE s.id = ? AND s.estado = 'PENDIENTE' AND c.es_outsourcing = TRUE AND a.empresa_id = ? AND c.area_id = ?`,
+     WHERE s.id = ? AND s.estado = 'PENDIENTE' AND c.es_outsourcing = TRUE AND LOWER(a.nombre) = 'outsourcing' AND a.empresa_id = ? AND c.area_id = ?`,
     [Number(body.solicitud_id), empresa.activa.id, user.area_id]
   )
   const solicitud = solicitudes[0]

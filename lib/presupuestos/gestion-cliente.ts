@@ -2,6 +2,7 @@ import type { RowDataPacket } from 'mysql2'
 
 import pool from '@/lib/db'
 import { tieneColumnasTrainee } from '@/lib/trainees-esquema'
+import { esAreaOutsourcing } from '@/lib/outsourcing-actividades'
 import { listarCronogramaCliente, leerConfiguracionCronograma, type ConfiguracionCronograma, type TareaCronograma } from './cronograma-cliente'
 
 /**
@@ -303,7 +304,7 @@ export async function obtenerGestionCliente(
   const marcas = ids.map(() => '?').join(',')
 
   const equipoOutsourcing: { usuarioId: number | null; nombre: string; cargo: string | null; areaId: number | null; area: string | null; funcion: string; horasBolsa: number; horasRegistradas: number | null }[] = []
-  if (cliente.es_outsourcing === true || Number(cliente.es_outsourcing) === 1) {
+  if (esAreaOutsourcing(cliente.area) && (cliente.es_outsourcing === true || Number(cliente.es_outsourcing) === 1)) {
     const [asignaciones] = await pool.query<(RowDataPacket & { usuario_id: number; funcion: 'ENCARGADO' | 'ASISTENTE' })[]>(
       `SELECT ca.usuario_id, ca.funcion FROM clientes_asignaciones ca
         JOIN usuarios u ON u.id = ca.usuario_id AND u.activo = TRUE
@@ -727,7 +728,7 @@ export async function obtenerGestionCliente(
       ruc: cliente.ruc,
       correo: cliente.correo,
       telefono: cliente.telefono,
-      esOutsourcing: Boolean(cliente.es_outsourcing),
+      esOutsourcing: esAreaOutsourcing(cliente.area) && Boolean(cliente.es_outsourcing),
       encargado: cliente.encargado ?? null,
       asistente: cliente.asistente ?? null,
     },

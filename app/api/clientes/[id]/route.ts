@@ -32,7 +32,7 @@ export async function GET(request: Request, ctx: Contexto) {
     // `clientes` no tiene columna `empresa_id`: el aislamiento multiempresa se
     // hace por el área, que es lo que hace el resto del módulo. Filtrar por
     // c.empresa_id devolvía un error de columna y la ficha nunca cargaba.
-    `SELECT c.id, c.nombre, a.nombre AS area_nombre, c.area_id, c.activo, c.es_outsourcing, c.encargado, c.asistente, c.encargado_usuario_id
+    `SELECT c.id, c.nombre, a.nombre AS area_nombre, c.area_id, c.activo, (c.es_outsourcing = TRUE AND LOWER(a.nombre) = 'outsourcing') AS es_outsourcing, c.encargado, c.asistente, c.encargado_usuario_id
        FROM clientes c
        INNER JOIN areas a ON a.id = c.area_id
        WHERE c.id = ? ${esAdministrador(user) ? '' : 'AND a.empresa_id = ?'} AND c.activo = TRUE`,

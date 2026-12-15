@@ -67,7 +67,7 @@ export async function GET(request: Request) {
     // que no las puede reclamar nadie todavía: contarlas sería inventar el dueño.
     const filtroAsignacion = veTodasLasBolsas
       ? ''
-      : `AND ((c.es_outsourcing = TRUE AND s.nombre = 'Outsourcing contable') OR EXISTS (SELECT 1 FROM presupuesto_asignaciones pa
+      : `AND ((LOWER(ar.nombre) = 'outsourcing' AND c.es_outsourcing = TRUE AND s.nombre = 'Outsourcing contable') OR EXISTS (SELECT 1 FROM presupuesto_asignaciones pa
                        WHERE pa.servicio_id = s.id
                          AND pa.usuario_id = ?
                          AND pa.estado = 'CONFIRMADA'))`

@@ -189,7 +189,7 @@ export async function GET(request: Request) {
       params.push(user.area_id)
     }
     if (!puedeVerTodaCartera) {
-      filtroArea += ` AND c.es_outsourcing = TRUE AND EXISTS (
+      filtroArea += ` AND c.es_outsourcing = TRUE AND LOWER(a.nombre) = 'outsourcing' AND EXISTS (
         SELECT 1 FROM clientes_asignaciones ca
          WHERE ca.cliente_id = c.id AND ca.usuario_id = ? AND ca.activo = TRUE
       )`
@@ -201,7 +201,7 @@ export async function GET(request: Request) {
     const [filas] = await pool.query<FilaCliente[]>(
       `SELECT c.id, c.nombre, c.area_id, a.nombre AS area_nombre,
               c.ruc, c.correo, c.telefono, c.direccion, c.encargado, c.asistente,
-              c.es_outsourcing, c.encargado_usuario_id,
+              (c.es_outsourcing = TRUE AND LOWER(a.nombre) = 'outsourcing') AS es_outsourcing, c.encargado_usuario_id,
               (SELECT ca.funcion FROM clientes_asignaciones ca WHERE ca.cliente_id = c.id AND ca.usuario_id = ? AND ca.activo = TRUE LIMIT 1) AS mi_funcion,
               c.horas_contratadas,
               -- Fuente de verdad: las bolsas ACTIVAS. La columna

@@ -6,6 +6,7 @@ import { esAdministrador, esJefeDeArea } from '@/lib/permisos'
 import { leerJson } from '@/lib/validacion/leer-json'
 import { esquemaCliente } from '@/lib/validacion/clientes'
 import { notificarBolsasHorasLote } from '@/lib/bolsa-alertas'
+import { esAreaOutsourcing } from '@/lib/outsourcing-actividades'
 
 async function getContextoActivo(request: Request) {
   const user = await getUserFromRequest(request)
@@ -87,7 +88,7 @@ export async function GET(request: Request) {
     const soloAsignados = searchParams.get('solo_asignados') === '1' && !esAdministrador(context.user)
     const usuarioIndividual = !esAdministrador(context.user) && !esJefeDeArea(context.user) && context.user.rol !== 'socio'
 
-    let query = `SELECT c.id, c.nombre, c.ruc, c.correo, c.telefono, c.direccion, c.encargado, c.asistente, c.es_outsourcing, c.encargado_usuario_id,
+    let query = `SELECT c.id, c.nombre, c.ruc, c.correo, c.telefono, c.direccion, c.encargado, c.asistente, (c.es_outsourcing = TRUE AND LOWER(a.nombre) = 'outsourcing') AS es_outsourcing, c.encargado_usuario_id,
        c.area_id, c.horas_contratadas,
        COALESCE((SELECT SUM(GREATEST(0, TIMESTAMPDIFF(SECOND, a.inicio, a.fin) -
          COALESCE((SELECT SUM(TIMESTAMPDIFF(SECOND, p.inicio, COALESCE(p.fin, a.fin)))
@@ -109,14 +110,14 @@ export async function GET(request: Request) {
         AND pa.estado = 'CONFIRMADA' AND s.activo = TRUE
         AND s.origen IN ('DETALLADO', 'COMPLEMENTARIO')
     )`
-    const personalCliente = `c.es_outsourcing = TRUE AND EXISTS (
+    const personalCliente = `c.es_outsourcing = TRUE AND LOWER(a.nombre) = 'outsourcing' AND EXISTS (
       SELECT 1 FROM clientes_asignaciones ca
        WHERE ca.cliente_id = c.id AND ca.usuario_id = ? AND ca.activo = TRUE
     )`
     if (soloAsignados) {
       // El jefe de Outsourcing necesita ver la cartera completa del área para
       // poder registrar trabajo aunque no tenga asignaciones individuales.
-      query += ` AND (${personalCliente} OR ${presupuestoAsignado}${esJefeDeArea(context.user) ? ' OR (c.es_outsourcing = TRUE AND c.area_id = ?)' : ''})`
+      query += ` AND (${personalCliente} OR ${presupuestoAsignado}${esJefeDeArea(context.user) ? " OR (c.es_outsourcing = TRUE AND LOWER(a.nombre) = 'outsourcing' AND c.area_id = ?)" : ''})`
       params.push(context.user.id, context.user.id)
       if (esJefeDeArea(context.user) && context.user.area_id != null) params.push(context.user.area_id)
     } else if (usuarioIndividual) {
@@ -204,11 +205,15 @@ export async function POST(request: Request) {
     }
 
     const [areaRows] = await pool.query(
-      'SELECT id FROM areas WHERE id = ? AND empresa_id = ? AND activo = TRUE',
+      'SELECT id, nombre FROM areas WHERE id = ? AND empresa_id = ? AND activo = TRUE',
       [areaId, context.empresaId]
     )
-    if ((areaRows as unknown[]).length === 0) {
+    const areaCliente = (areaRows as Array<{ id: number; nombre: string }>)[0]
+    if (!areaCliente) {
       return NextResponse.json({ error: 'La división no pertenece a la empresa activa.' }, { status: 400 })
+    }
+    if (outsourcing && !esAreaOutsourcing(areaCliente.nombre)) {
+      return NextResponse.json({ error: 'Solo los clientes de la división Outsourcing pueden marcarse como outsourcing.' }, { status: 400 })
     }
 
     const duplicado = await buscarClienteDuplicado(context.empresaId, areaId, nombreLimpio, rucLimpio)
@@ -318,6 +323,13 @@ export async function PUT(request: Request) {
       ? String(ruc)
       : clienteExistente.ruc
     const areaEfectiva = nuevaAreaId ?? Number(clienteExistente.area_id)
+    const [areasDestino] = await pool.query('SELECT nombre FROM areas WHERE id = ? AND empresa_id = ? AND activo = TRUE', [areaEfectiva, context.empresaId])
+    const nombreAreaDestino = (areasDestino as Array<{ nombre: string }>)[0]?.nombre
+    if (!nombreAreaDestino) return NextResponse.json({ error: 'La división de destino no está activa.' }, { status: 400 })
+    const outsourcingEfectivo = body.es_outsourcing == null ? Boolean(clienteExistente.es_outsourcing) : body.es_outsourcing === true
+    if (outsourcingEfectivo && !esAreaOutsourcing(nombreAreaDestino)) {
+      return NextResponse.json({ error: 'Solo los clientes de la división Outsourcing pueden marcarse como outsourcing. Desmarca esa opción antes de trasladar al cliente.' }, { status: 400 })
+    }
     const nombreCambia = normalizarNombreCliente(nombreEfectivo)
       !== normalizarNombreCliente(clienteExistente.nombre)
     const rucCambia = Boolean(rucEfectivo)

@@ -24,6 +24,7 @@ import { ClienteGestion } from './cliente-gestion'
 import type { ClienteCartera } from './cartera-ui'
 import { SettingsClientePresupuestos } from './settings-cliente-presupuestos'
 import dynamic from 'next/dynamic'
+import { esAreaOutsourcing } from '@/lib/outsourcing-actividades'
 
 const ImportarPresupuestosMasivo = dynamic(() => import('./importar-presupuestos-masivo').then((modulo) => modulo.ImportarPresupuestosMasivo))
 
@@ -237,12 +238,12 @@ export function SettingsClients({ onCabecera }: { onCabecera?: (titulo: string, 
               <input type="text" value={formulario.direccion} onChange={(e) => setFormulario((f) => ({ ...f, direccion: e.target.value }))} placeholder="Dirección del cliente" className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[#7c3aed]/30" />
             </label>
 
-            <label className="flex items-center gap-2 text-xs font-medium text-foreground md:col-span-2">
+            {esAreaOutsourcing(areas.find((area) => area.id === Number(formulario.area_id))?.nombre) && <label className="flex items-center gap-2 text-xs font-medium text-foreground md:col-span-2">
               <input type="checkbox" checked={formulario.es_outsourcing} onChange={(e) => setFormulario((f) => ({ ...f, es_outsourcing: e.target.checked, encargado: e.target.checked ? f.encargado : '', asistente: e.target.checked ? f.asistente : '', encargado_usuario_id: e.target.checked ? f.encargado_usuario_id : '' }))} />
               Cliente de outsourcing
-            </label>
+            </label>}
 
-            {formulario.es_outsourcing && <>
+            {formulario.es_outsourcing && esAreaOutsourcing(areas.find((area) => area.id === Number(formulario.area_id))?.nombre) && <>
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-foreground">Encargado del cliente</span>
               <input type="text" value={formulario.encargado} onChange={(e) => setFormulario((f) => ({ ...f, encargado: e.target.value }))} placeholder="Nombre del encargado" className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[#7c3aed]/30" />
@@ -260,7 +261,7 @@ export function SettingsClients({ onCabecera }: { onCabecera?: (titulo: string, 
 
             <label className="block">
               <span className="mb-1.5 block text-xs font-medium text-foreground">División *</span>
-              <select required value={formulario.area_id} onChange={(e) => setFormulario((f) => ({ ...f, area_id: e.target.value ? Number(e.target.value) : '' }))} className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[#7c3aed]/30">
+              <select required value={formulario.area_id} onChange={(e) => { const areaId = e.target.value ? Number(e.target.value) : ''; const outsourcing = esAreaOutsourcing(areas.find((area) => area.id === areaId)?.nombre); setFormulario((f) => ({ ...f, area_id: areaId, es_outsourcing: outsourcing && f.es_outsourcing, encargado: outsourcing ? f.encargado : '', asistente: outsourcing ? f.asistente : '', encargado_usuario_id: outsourcing ? f.encargado_usuario_id : '' })) }} className="h-9 w-full rounded-lg border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-[#7c3aed]/30">
                 <option value="">Selecciona una división...</option>
                 {areas.filter((area) => area.activo).map((area) => <option key={area.id} value={area.id}>{area.nombre}</option>)}
               </select>
