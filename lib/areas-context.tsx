@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
@@ -53,45 +54,57 @@ export function AreasProvider({ children }: { children: ReactNode }) {
   const { empresaActiva, usuario, adminVistaGlobal } = useAuth()
   const empresaId = empresaActiva?.id ?? null
   const global = usuario?.rol === 'admin' && adminVistaGlobal
+  const alcance = global ? 'global' : `empresa:${empresaId ?? 'ninguna'}`
+  const alcanceActual = useRef(alcance)
+  alcanceActual.current = alcance
+  const peticionActual = useRef(0)
   const [areas, setAreas] = useState<Area[]>([])
+  const [alcanceCargado, setAlcanceCargado] = useState<string | null>(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const cargarAreas = useCallback(async () => {
+    const peticion = ++peticionActual.current
     if (!empresaId) {
       setAreas([])
       setError(null)
-      return
-    }
-
-    try {
-      const res = await fetch(global ? '/api/areas?alcance=global' : '/api/areas', opcionesApi())
-      if (res.ok) {
-        const data = await res.json()
-        setAreas(Array.isArray(data) ? data.map(normalizarArea) : [])
-        setError(null)
-      } else {
-        const data = await res.json().catch(() => ({}))
-        setAreas([])
-        setError(data.error || 'No se pudieron cargar las divisiones.')
-      }
-    } catch {
-      setAreas([])
-      setError('No se pudo conectar con el servidor para cargar las divisiones.')
-    }
-  }, [empresaId, global])
-
-  useEffect(() => {
-    if (!empresaId) {
-      setAreas([])
-      setError(null)
+      setAlcanceCargado(alcance)
       setCargando(false)
       return
     }
 
     setCargando(true)
-    void cargarAreas().finally(() => setCargando(false))
-  }, [empresaId, cargarAreas])
+    try {
+      const res = await fetch(global ? '/api/areas?alcance=global' : '/api/areas', opcionesApi())
+      if (res.ok) {
+        const data = await res.json()
+        if (peticion !== peticionActual.current || alcance !== alcanceActual.current) return
+        setAreas(Array.isArray(data) ? data.map(normalizarArea) : [])
+        setError(null)
+      } else {
+        const data = await res.json().catch(() => ({}))
+        if (peticion !== peticionActual.current || alcance !== alcanceActual.current) return
+        setAreas([])
+        setError(data.error || 'No se pudieron cargar las divisiones.')
+      }
+    } catch {
+      if (peticion === peticionActual.current && alcance === alcanceActual.current) {
+        setAreas([])
+        setError('No se pudo conectar con el servidor para cargar las divisiones.')
+      }
+    } finally {
+      if (peticion === peticionActual.current && alcance === alcanceActual.current) {
+        setAlcanceCargado(alcance)
+        setCargando(false)
+      }
+    }
+  }, [empresaId, global, alcance])
+
+  useEffect(() => {
+    const solicitudes = peticionActual
+    void cargarAreas()
+    return () => { solicitudes.current++ }
+  }, [cargarAreas])
 
   const crearArea = useCallback(async (datos: { nombre: string; descripcion?: string }) => {
     if (!empresaId) return { ok: false, error: 'No hay una empresa activa.' }
@@ -134,9 +147,9 @@ export function AreasProvider({ children }: { children: ReactNode }) {
 
   return (
     <AreasContext.Provider value={{
-      areas,
-      cargando,
-      error,
+      areas: alcanceCargado === alcance ? areas : [],
+      cargando: cargando || alcanceCargado !== alcance,
+      error: alcanceCargado === alcance ? error : null,
       cargarAreas,
       crearArea,
       actualizarArea,

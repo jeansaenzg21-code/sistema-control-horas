@@ -17,7 +17,7 @@ function iniciales(nombre: string) {
 }
 
 export function SettingsCompanies() {
-  const { empresaActiva, recargarContextoEmpresa, entrarEnEmpresa, cargarUsuarios } = useAuth()
+  const { empresaActiva, adminVistaGlobal, recargarContextoEmpresa, entrarEnEmpresa, cargarUsuarios } = useAuth()
   const [empresas, setEmpresas] = useState<Empresa[]>([])
   const [cargando, setCargando] = useState(true)
   const [seleccionada, setSeleccionada] = useState<number | null>(null)
@@ -54,7 +54,7 @@ export function SettingsCompanies() {
   const ingresar = async (item: Empresa) => {
     setError(''); setMensaje(''); setOcupado(true)
     try {
-      if (item.id !== empresaActiva?.id) {
+      if (adminVistaGlobal || item.id !== empresaActiva?.id) {
         const result = await entrarEnEmpresa(item.id)
         if (!result.ok) throw new Error(result.error || 'No se pudo seleccionar la empresa.')
       } else await cargarUsuarios()

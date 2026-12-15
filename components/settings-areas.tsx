@@ -38,8 +38,9 @@ function esDireccionCompartida(nombre: string): boolean {
 }
 
 export function SettingsAreas() {
-  const { areas, cargando, error: errorAreas, crearArea, actualizarArea, eliminarArea } = useAreas()
-  const { usuarios, usuario: actual, cargarUsuarios } = useAuth()
+  const { areas: areasTodas, cargando, error: errorAreas, crearArea, actualizarArea, eliminarArea } = useAreas()
+  const { usuarios, usuario: actual, empresaActiva, cargarUsuarios } = useAuth()
+  const areas = useMemo(() => areasTodas.filter((division) => division.empresa_id === empresaActiva?.id), [areasTodas, empresaActiva?.id])
   const esAdmin = actual?.rol === 'admin'
   const [areaSeleccionada, setAreaSeleccionada] = useState<number | null>(null)
   const [creando, setCreando] = useState(false)
@@ -73,6 +74,7 @@ export function SettingsAreas() {
     const terminos = consulta.split(/\s+/).filter(Boolean)
     return usuarios
       .filter((u) => u.rol === 'personal' || u.rol === 'supervisor' || u.rol === 'socio')
+      .filter((u) => areas.some((division) => division.id === u.area_id))
       .filter((u) => !esDireccionCompartida(areas.find((a) => a.id === u.area_id)?.nombre ?? u.area_nombre ?? ''))
       .filter((u) => {
         const areaUsuario = areas.find((a) => a.id === u.area_id)
