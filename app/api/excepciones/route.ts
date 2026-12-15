@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     const usuarioId = searchParams.get('usuario_id')
     const tipo = searchParams.get('tipo')
 
-    let query = `SELECT e.id, DATE_FORMAT(e.fecha, '%Y-%m-%d') AS fecha, e.tipo, e.usuario_id,
+    let query = `SELECT e.id, DATE_FORMAT(e.fecha, '%Y-%m-%d') AS fecha, DATE_FORMAT(e.fecha_fin, '%Y-%m-%d') AS fecha_fin, e.tipo, e.usuario_id,
       e.descripcion, e.created_at, e.updated_at,
       u.nombre AS usuario_nombre,
       CASE WHEN e.usuario_id IS NULL THEN 'todos' ELSE 'colaborador' END AS ambito
@@ -38,15 +38,19 @@ export async function GET(request: Request) {
     const params: (string | number | null)[] = [...alcance.valores]
 
     if (anio) {
-      query += ' AND YEAR(e.fecha) = ?'
-      params.push(Number(anio))
+      query += ' AND e.fecha <= ? AND e.fecha_fin >= ?'
+      params.push(`${anio}-12-31`, `${anio}-01-01`)
     }
     if (mes) {
       if (!anio) {
         return NextResponse.json({ error: 'El filtro mes requiere también el año.' }, { status: 400 })
       }
-      query += ' AND MONTH(e.fecha) = ?'
-      params.push(Number(mes))
+      const mesNumero = Number(mes)
+      if (!Number.isInteger(mesNumero) || mesNumero < 1 || mesNumero > 12) return NextResponse.json({ error: 'Mes no válido.' }, { status: 400 })
+      const inicioMes = `${anio}-${String(mesNumero).padStart(2, '0')}-01`
+      const finMes = new Date(Date.UTC(Number(anio), mesNumero, 0)).toISOString().slice(0, 10)
+      query += ' AND e.fecha <= ? AND e.fecha_fin >= ?'
+      params.push(finMes, inicioMes)
     }
     if (usuarioId) {
       query += ' AND e.usuario_id = ?'
@@ -98,9 +102,9 @@ export async function POST(request: Request) {
     }
 
     const [result] = await pool.query(
-      `INSERT INTO excepciones (fecha, tipo, usuario_id, descripcion)
-       VALUES (?, ?, ?, ?)`,
-      [validado.datos.fecha, validado.datos.tipo, validado.datos.usuario_id, validado.datos.descripcion]
+      `INSERT INTO excepciones (fecha, fecha_fin, tipo, usuario_id, descripcion)
+       VALUES (?, ?, ?, ?, ?)`,
+      [validado.datos.fecha, validado.datos.fecha_fin, validado.datos.tipo, validado.datos.usuario_id, validado.datos.descripcion]
     )
     const insertId = (result as { insertId: number }).insertId
 

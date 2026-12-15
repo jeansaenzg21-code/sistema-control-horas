@@ -206,15 +206,16 @@ export async function GET(request: Request) {
 
     // ---- 3. Excepciones del periodo ----
     const [excRows] = await pool.query(
-      `SELECT e.fecha, e.tipo, e.usuario_id
+      `SELECT e.fecha, e.fecha_fin, e.tipo, e.usuario_id
        FROM excepciones e
        LEFT JOIN usuarios eu ON eu.id = e.usuario_id
        LEFT JOIN areas ea ON ea.id = eu.area_id
-       WHERE e.fecha BETWEEN ? AND ?${global ? '' : ' AND (e.usuario_id IS NULL OR ea.empresa_id = ?)'}`,
-      global ? [desde, hasta] : [desde, hasta, context.activa.id]
+       WHERE e.fecha <= ? AND e.fecha_fin >= ?${global ? '' : ' AND (e.usuario_id IS NULL OR ea.empresa_id = ?)'}`,
+      global ? [hasta, desde] : [hasta, desde, context.activa.id]
     )
     const excepciones = excRows as Array<{
       fecha: Date | string
+      fecha_fin: Date | string
       tipo: 'FERIADO' | 'VACACIONES'
       usuario_id: number | null
     }>
@@ -222,18 +223,23 @@ export async function GET(request: Request) {
     const feriadosPorUsuario = new Map<number, Set<string>>()
     const vacacionesPorUsuario = new Map<number, Set<string>>()
     for (const e of excepciones) {
-      const f = formatoFecha(e.fecha)
-      if (e.tipo === 'FERIADO') {
-        if (e.usuario_id == null) {
-          feriadosGlobales.add(f)
+      const inicio = formatoFecha(e.fecha)
+      const fin = formatoFecha(e.fecha_fin)
+      for (let dia = new Date(`${inicio}T00:00:00Z`); dia <= new Date(`${fin}T00:00:00Z`); dia.setUTCDate(dia.getUTCDate() + 1)) {
+        const f = dia.toISOString().slice(0, 10)
+        if (f < desde || f > hasta) continue
+        if (e.tipo === 'FERIADO') {
+          if (e.usuario_id == null) {
+            feriadosGlobales.add(f)
+          } else {
+            if (!feriadosPorUsuario.has(e.usuario_id)) feriadosPorUsuario.set(e.usuario_id, new Set())
+            feriadosPorUsuario.get(e.usuario_id)!.add(f)
+          }
         } else {
-          if (!feriadosPorUsuario.has(e.usuario_id)) feriadosPorUsuario.set(e.usuario_id, new Set())
-          feriadosPorUsuario.get(e.usuario_id)!.add(f)
-        }
-      } else {
-        if (e.usuario_id != null) {
-          if (!vacacionesPorUsuario.has(e.usuario_id)) vacacionesPorUsuario.set(e.usuario_id, new Set())
-          vacacionesPorUsuario.get(e.usuario_id)!.add(f)
+          if (e.usuario_id != null) {
+            if (!vacacionesPorUsuario.has(e.usuario_id)) vacacionesPorUsuario.set(e.usuario_id, new Set())
+            vacacionesPorUsuario.get(e.usuario_id)!.add(f)
+          }
         }
       }
     }

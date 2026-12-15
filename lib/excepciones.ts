@@ -7,6 +7,7 @@ export type TipoExcepcion = (typeof TIPOS_EXCEPCION)[number]
 
 export interface DatosExcepcion {
   fecha: string
+  fecha_fin: string
   tipo: TipoExcepcion
   usuario_id: number | null
   descripcion: string | null
@@ -66,6 +67,11 @@ export async function validarDatosExcepcion(
     return { ok: false, error: 'El tipo debe ser FERIADO o VACACIONES.', status: 400 }
   }
 
+  const fechaFin = tipo === 'VACACIONES' ? String(body.fecha_fin ?? '').trim() : fecha
+  if (!fechaFin || !esFechaValida(fechaFin) || fechaFin < fecha) {
+    return { ok: false, error: 'Selecciona una fecha de fin válida, igual o posterior al inicio.', status: 400 }
+  }
+
   let usuarioId: number | null = null
   if (body.usuario_id !== undefined && body.usuario_id !== null && body.usuario_id !== '') {
     usuarioId = Number(body.usuario_id)
@@ -95,7 +101,7 @@ export async function validarDatosExcepcion(
     descripcion = String(body.descripcion).trim().slice(0, 255)
   }
 
-  return { ok: true, datos: { fecha, tipo: tipo as TipoExcepcion, usuario_id: usuarioId, descripcion } }
+  return { ok: true, datos: { fecha, fecha_fin: fechaFin, tipo: tipo as TipoExcepcion, usuario_id: usuarioId, descripcion } }
 }
 
 export async function existeDuplicadoExcepcion(
@@ -103,8 +109,8 @@ export async function existeDuplicadoExcepcion(
   excluirId?: number,
 ): Promise<boolean> {
   const clave = claveUnicaExcepcion(datos)
-  let sql = 'SELECT id FROM excepciones WHERE fecha = ? AND tipo = ? AND usuario_clave = ?'
-  const valores: (string | number)[] = [datos.fecha, datos.tipo, clave]
+  let sql = 'SELECT id FROM excepciones WHERE fecha <= ? AND fecha_fin >= ? AND tipo = ? AND usuario_clave = ?'
+  const valores: (string | number)[] = [datos.fecha_fin, datos.fecha, datos.tipo, clave]
   if (excluirId) {
     sql += ' AND id <> ?'
     valores.push(excluirId)

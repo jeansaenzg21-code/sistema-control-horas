@@ -9,6 +9,7 @@ import { opcionesApi } from '@/lib/api-cliente'
 interface ExcepcionRow {
   id: number
   fecha: string
+  fecha_fin: string
   tipo: 'FERIADO' | 'VACACIONES'
   usuario_id: number | null
   descripcion: string | null
@@ -19,6 +20,7 @@ interface ExcepcionRow {
 interface FormEstado {
   id: number | null
   fecha: string
+  fecha_fin: string
   tipo: 'FERIADO' | 'VACACIONES'
   usuario_id: string
   descripcion: string
@@ -31,7 +33,7 @@ function normalizarTexto(valor: string): string {
     .toLocaleLowerCase('es')
 }
 
-const FORM_VACIO: FormEstado = { id: null, fecha: '', tipo: 'FERIADO', usuario_id: '', descripcion: '' }
+const FORM_VACIO: FormEstado = { id: null, fecha: '', fecha_fin: '', tipo: 'FERIADO', usuario_id: '', descripcion: '' }
 
 const estiloCampo =
   'h-9 w-full rounded-lg border border-border bg-background px-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/40'
@@ -118,6 +120,7 @@ export function ExcepcionesAdmin() {
     setForm({
       id: row.id,
       fecha: row.fecha,
+      fecha_fin: row.fecha_fin,
       tipo: row.tipo,
       usuario_id: row.usuario_id != null ? String(row.usuario_id) : '',
       descripcion: row.descripcion ?? '',
@@ -133,6 +136,10 @@ export function ExcepcionesAdmin() {
       setMensaje({ tipo: 'error', texto: 'Selecciona una fecha.' })
       return
     }
+    if (form.tipo === 'VACACIONES' && (!form.fecha_fin || form.fecha_fin < form.fecha)) {
+      setMensaje({ tipo: 'error', texto: 'Selecciona una fecha de fin igual o posterior al inicio.' })
+      return
+    }
     if (!form.usuario_id && (jefeDeArea || form.tipo === 'VACACIONES' || busquedaUsuario.trim())) {
       setMensaje({ tipo: 'error', texto: 'Selecciona un colaborador de la lista.' })
       return
@@ -142,6 +149,7 @@ export function ExcepcionesAdmin() {
     try {
       const body = {
         fecha: form.fecha,
+        fecha_fin: form.tipo === 'VACACIONES' ? form.fecha_fin : form.fecha,
         tipo: form.tipo,
         usuario_id: form.usuario_id ? Number(form.usuario_id) : null,
         descripcion: form.descripcion,
@@ -167,7 +175,7 @@ export function ExcepcionesAdmin() {
   }
 
   const eliminar = async (row: ExcepcionRow) => {
-    if (!window.confirm(`¿Eliminar la excepción del ${row.fecha} (${row.tipo})?`)) return
+    if (!window.confirm(`¿Eliminar la excepción del ${row.fecha}${row.tipo === 'VACACIONES' && row.fecha_fin !== row.fecha ? ` al ${row.fecha_fin}` : ''} (${row.tipo})?`)) return
     setMensaje(null)
     try {
       const res = await fetch(`/api/excepciones/${row.id}`, opcionesApi({ method: 'DELETE' }))
@@ -255,7 +263,7 @@ export function ExcepcionesAdmin() {
             <tbody>
               {rows.map((row) => (
                 <tr key={row.id} className="border-b border-border/50 transition-colors hover:bg-[#7c3aed]/5">
-                  <td><span className={styles.exceptionInline}><CalendarDays size={18} />{row.fecha}</span></td>
+                  <td><span className={styles.exceptionInline}><CalendarDays size={18} />{row.tipo === 'VACACIONES' && row.fecha_fin !== row.fecha ? `${row.fecha} — ${row.fecha_fin}` : row.fecha}</span></td>
                   <td className="px-4 py-1.5">
                     <span
                       className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
@@ -329,7 +337,7 @@ export function ExcepcionesAdmin() {
 
             <div className="space-y-3 px-4 py-4">
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Fecha</label>
+                <label className="mb-1 block text-[11px] font-medium text-muted-foreground">{form.tipo === 'VACACIONES' ? 'Desde' : 'Fecha'}</label>
                 <input
                   type="date"
                   value={form.fecha}
@@ -337,6 +345,12 @@ export function ExcepcionesAdmin() {
                   className={`${estiloCampo} cursor-pointer`}
                 />
               </div>
+              {form.tipo === 'VACACIONES' && <div>
+                <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Hasta</label>
+                <input type="date" value={form.fecha_fin} min={form.fecha || undefined}
+                  onChange={(e) => setForm({ ...form, fecha_fin: e.target.value })}
+                  className={`${estiloCampo} cursor-pointer`} />
+              </div>}
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-muted-foreground">Tipo</label>
                 <select

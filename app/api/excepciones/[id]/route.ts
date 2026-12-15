@@ -58,14 +58,14 @@ export async function PUT(
       )
     }
 
-    const { fecha, tipo, usuario_id, descripcion } = validado.datos
+    const { fecha, fecha_fin, tipo, usuario_id, descripcion } = validado.datos
     const [resultado] = await pool.query<ResultSetHeader>(
       `UPDATE excepciones e
        LEFT JOIN usuarios u ON u.id = e.usuario_id
        LEFT JOIN areas ar ON ar.id = u.area_id
-       SET e.fecha = ?, e.tipo = ?, e.usuario_id = ?, e.descripcion = ?
+       SET e.fecha = ?, e.fecha_fin = ?, e.tipo = ?, e.usuario_id = ?, e.descripcion = ?
        WHERE e.id = ? AND (${alcance.sql})`,
-      [fecha, tipo, usuario_id, descripcion, id, ...alcance.valores],
+      [fecha, fecha_fin, tipo, usuario_id, descripcion, id, ...alcance.valores],
     )
     if (!resultado.affectedRows) return NextResponse.json({ error: 'Excepción no encontrada.' }, { status: 404 })
 
