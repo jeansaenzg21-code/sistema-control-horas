@@ -22,7 +22,8 @@ export function puedeGestionarExcepciones(user: UsuarioConPermisos): boolean {
 }
 
 // Usa los alias e, u y ar en consultas que operan sobre una excepción existente.
-export function alcanceExcepciones(user: UsuarioConPermisos, empresaId: number) {
+export function alcanceExcepciones(user: UsuarioConPermisos, empresaId: number, global = false) {
+  if (esAdmin(user) && global) return { sql: '1 = 1', valores: [] as number[] }
   return esAdmin(user) || esSocio(user)
     ? { sql: '(e.usuario_id IS NULL OR ar.empresa_id = ?)', valores: [empresaId] }
     : { sql: 'ar.empresa_id = ? AND u.area_id = ?', valores: [empresaId, user.area_id] }
@@ -32,6 +33,7 @@ export async function validarDestinatarioExcepcion(
   usuarioId: number | null,
   user: UsuarioConPermisos,
   empresaId: number,
+  global = false,
 ): Promise<{ error: string; status: number } | null> {
   const admin = esAdmin(user)
   if (usuarioId === null) {
@@ -40,12 +42,12 @@ export async function validarDestinatarioExcepcion(
 
   const [filas] = await pool.query(
     `SELECT u.id FROM usuarios u JOIN areas ar ON ar.id = u.area_id
-      WHERE u.id = ? AND ar.empresa_id = ? AND u.activo = TRUE${admin ? '' : ' AND u.area_id = ?'}`,
-    admin ? [usuarioId, empresaId] : [usuarioId, empresaId, user.area_id],
+      WHERE u.id = ? AND u.activo = TRUE${admin && global ? '' : ' AND ar.empresa_id = ?'}${admin ? '' : ' AND u.area_id = ?'}`,
+    admin && global ? [usuarioId] : admin ? [usuarioId, empresaId] : [usuarioId, empresaId, user.area_id],
   )
   if ((filas as unknown[]).length) return null
   return admin
-    ? { error: 'El colaborador no pertenece a la empresa activa o está inactivo.', status: 400 }
+    ? { error: 'El colaborador no pertenece al alcance seleccionado o está inactivo.', status: 400 }
     : { error: 'Solo puedes gestionar excepciones para colaboradores de tu división.', status: 403 }
 }
 
@@ -85,14 +87,6 @@ export async function validarDatosExcepcion(
     const existe = rows as Array<Record<string, unknown>>
     if (existe.length === 0) {
       return { ok: false, error: 'El colaborador indicado no existe o está inactivo.', status: 400 }
-    }
-  }
-
-  if (tipo === 'VACACIONES' && !usuarioId) {
-    return {
-      ok: false,
-      error: 'Las vacaciones siempre corresponden a un colaborador específico.',
-      status: 400,
     }
   }
 

@@ -20,8 +20,8 @@ export async function GET(request: Request) {
     const context = await getEmpresaContext(user)
     if (!context.activa) return NextResponse.json({ error: 'No hay una empresa activa.' }, { status: 409 })
 
-    const alcance = alcanceExcepciones(user, context.activa.id)
     const { searchParams } = new URL(request.url)
+    const alcance = alcanceExcepciones(user, context.activa.id, searchParams.get('alcance') === 'global')
     const anio = searchParams.get('anio')
     const mes = searchParams.get('mes')
     const usuarioId = searchParams.get('usuario_id')
@@ -88,7 +88,8 @@ export async function POST(request: Request) {
     if (!validado.ok) {
       return NextResponse.json({ error: validado.error }, { status: validado.status })
     }
-    const destinatario = await validarDestinatarioExcepcion(validado.datos.usuario_id, user, context.activa.id)
+    const global = new URL(request.url).searchParams.get('alcance') === 'global'
+    const destinatario = await validarDestinatarioExcepcion(validado.datos.usuario_id, user, context.activa.id, global)
     if (destinatario) {
       return NextResponse.json({ error: destinatario.error }, { status: destinatario.status })
     }

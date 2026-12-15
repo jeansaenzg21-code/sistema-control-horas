@@ -39,17 +39,31 @@ const estiloCampo =
   'h-9 w-full rounded-lg border border-border bg-background px-2.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/40'
 
 export function ExcepcionesAdmin() {
-  const { usuarios, usuario, empresaActiva, cargarUsuarios } = useAuth()
+  const { usuarios, usuario, empresaActiva, adminVistaGlobal, cargarUsuarios } = useAuth()
   const empresaId = empresaActiva?.id
+  const vistaGlobal = usuario?.rol === 'admin' && adminVistaGlobal
+  const [usuariosGlobales, setUsuariosGlobales] = useState<Usuario[]>([])
   const soloLectura = usuario?.rol === 'socio'
   const jefeDeArea = usuario?.rol === 'jefe_area'
   const colaboradores = useMemo(() => {
-    const lista = usuarios.filter((u) => u.activo && u.area_id != null &&
+    const lista = (vistaGlobal ? usuariosGlobales : usuarios).filter((u) => u.activo && u.area_id != null &&
       (!jefeDeArea || u.area_id === usuario?.area_id))
     return jefeDeArea && usuario && !lista.some((u) => u.id === usuario.id) ? [usuario, ...lista] : lista
-  }, [jefeDeArea, usuario, usuarios])
+  }, [jefeDeArea, usuario, usuarios, usuariosGlobales, vistaGlobal])
 
   useEffect(() => { void cargarUsuarios() }, [cargarUsuarios, empresaId])
+  useEffect(() => {
+    if (!vistaGlobal) return
+    let vigente = true
+    fetch('/api/usuarios?alcance=global', opcionesApi())
+      .then(async (res) => {
+        if (!res.ok) throw new Error('No se pudo cargar el personal de todas las empresas.')
+        const filas = await res.json() as Usuario[]
+        if (vigente) setUsuariosGlobales(filas)
+      })
+      .catch(() => { if (vigente) setUsuariosGlobales([]) })
+    return () => { vigente = false }
+  }, [vistaGlobal])
 
   const [rows, setRows] = useState<ExcepcionRow[]>([])
   const [cargando, setCargando] = useState(true)
@@ -84,6 +98,7 @@ export function ExcepcionesAdmin() {
         params.set('anio', String(hoy.getFullYear()))
         params.set('mes', String(hoy.getMonth() + 1))
       }
+      if (vistaGlobal) params.set('alcance', 'global')
       const url = params.toString() ? `/api/excepciones?${params.toString()}` : '/api/excepciones'
       const res = await fetch(url, opcionesApi())
       if (!res.ok) {
@@ -99,7 +114,7 @@ export function ExcepcionesAdmin() {
     } finally {
       setCargando(false)
     }
-  }, [mostrando, empresaId])
+  }, [mostrando, empresaId, vistaGlobal])
 
   useEffect(() => {
     cargar()
@@ -140,7 +155,7 @@ export function ExcepcionesAdmin() {
       setMensaje({ tipo: 'error', texto: 'Selecciona una fecha de fin igual o posterior al inicio.' })
       return
     }
-    if (!form.usuario_id && (jefeDeArea || form.tipo === 'VACACIONES' || busquedaUsuario.trim())) {
+    if (!form.usuario_id && (jefeDeArea || busquedaUsuario.trim())) {
       setMensaje({ tipo: 'error', texto: 'Selecciona un colaborador de la lista.' })
       return
     }
@@ -154,7 +169,7 @@ export function ExcepcionesAdmin() {
         usuario_id: form.usuario_id ? Number(form.usuario_id) : null,
         descripcion: form.descripcion,
       }
-      const url = form.id ? `/api/excepciones/${form.id}` : '/api/excepciones'
+      const url = `${form.id ? `/api/excepciones/${form.id}` : '/api/excepciones'}${vistaGlobal ? '?alcance=global' : ''}`
       const res = await fetch(url, opcionesApi({
         method: form.id ? 'PUT' : 'POST',
         body,
@@ -178,7 +193,7 @@ export function ExcepcionesAdmin() {
     if (!window.confirm(`¿Eliminar la excepción del ${row.fecha}${row.tipo === 'VACACIONES' && row.fecha_fin !== row.fecha ? ` al ${row.fecha_fin}` : ''} (${row.tipo})?`)) return
     setMensaje(null)
     try {
-      const res = await fetch(`/api/excepciones/${row.id}`, opcionesApi({ method: 'DELETE' }))
+      const res = await fetch(`/api/excepciones/${row.id}${vistaGlobal ? '?alcance=global' : ''}`, opcionesApi({ method: 'DELETE' }))
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         setMensaje({ tipo: 'error', texto: data.error || 'No se pudo eliminar.' })
@@ -364,7 +379,7 @@ export function ExcepcionesAdmin() {
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
-                  Colaborador {jefeDeArea || form.tipo === 'VACACIONES' ? '(obligatorio)' : '(opcional)'}
+                  Colaborador {jefeDeArea ? '(obligatorio)' : '(opcional: déjalo en general para todos)'}
                 </label>
                 <div ref={buscadorColaborador} onBlur={(evento) => {
                   if (evento.relatedTarget && !evento.currentTarget.contains(evento.relatedTarget)) setAutocompletadoAbierto(false)
@@ -380,7 +395,7 @@ export function ExcepcionesAdmin() {
                     onKeyDown={(e) => {
                       if (e.key === 'Escape') setAutocompletadoAbierto(false)
                     }}
-                    placeholder={!jefeDeArea && form.tipo === 'FERIADO' ? 'General (todos) o escribe para buscar...' : 'Escribe el nombre del colaborador...'}
+                    placeholder={!jefeDeArea ? 'General (todos) o escribe para buscar...' : 'Escribe el nombre del colaborador...'}
                     className={`${estiloCampo} pl-8 pr-16`}
                     autoComplete="off"
                     aria-label="Buscar colaborador"
@@ -409,7 +424,7 @@ export function ExcepcionesAdmin() {
                   </div>
                   {autocompletadoAbierto && (
                     <div id="lista-colaboradores-excepcion" className={`mt-1 rounded-lg border border-border bg-card p-1 ${styles.exceptionOptions}`}>
-                      {!jefeDeArea && form.tipo === 'FERIADO' && (
+                      {!jefeDeArea && (
                         <button
                           type="button"
                           onMouseDown={(e) => e.preventDefault()}

@@ -220,6 +220,7 @@ export async function GET(request: Request) {
       usuario_id: number | null
     }>
     const feriadosGlobales = new Set<string>()
+    const vacacionesGlobales = new Set<string>()
     const feriadosPorUsuario = new Map<number, Set<string>>()
     const vacacionesPorUsuario = new Map<number, Set<string>>()
     for (const e of excepciones) {
@@ -236,7 +237,9 @@ export async function GET(request: Request) {
             feriadosPorUsuario.get(e.usuario_id)!.add(f)
           }
         } else {
-          if (e.usuario_id != null) {
+          if (e.usuario_id == null) {
+            vacacionesGlobales.add(f)
+          } else {
             if (!vacacionesPorUsuario.has(e.usuario_id)) vacacionesPorUsuario.set(e.usuario_id, new Set())
             vacacionesPorUsuario.get(e.usuario_id)!.add(f)
           }
@@ -295,7 +298,7 @@ export async function GET(request: Request) {
         let tieneHoras = false
         if (feriadosGlobales.has(d.fecha) || feriadosPorUsuario.get(colab.id)?.has(d.fecha)) {
           stato = 'feriado'
-        } else if (vacacionesPorUsuario.get(colab.id)?.has(d.fecha)) {
+        } else if (vacacionesGlobales.has(d.fecha) || vacacionesPorUsuario.get(colab.id)?.has(d.fecha)) {
           stato = 'vacacion'
         } else if (d.fin_semana) {
           stato = 'no_exigible'

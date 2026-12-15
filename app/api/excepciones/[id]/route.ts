@@ -28,7 +28,7 @@ export async function PUT(
       return NextResponse.json({ error: 'ID requerido.' }, { status: 400 })
     }
 
-    const alcance = alcanceExcepciones(user, context.activa.id)
+    const alcance = alcanceExcepciones(user, context.activa.id, new URL(request.url).searchParams.get('alcance') === 'global')
     const [existe] = await pool.query(
       `SELECT e.id FROM excepciones e
        LEFT JOIN usuarios u ON u.id = e.usuario_id
@@ -45,7 +45,7 @@ export async function PUT(
     if (!validado.ok) {
       return NextResponse.json({ error: validado.error }, { status: validado.status })
     }
-    const destinatario = await validarDestinatarioExcepcion(validado.datos.usuario_id, user, context.activa.id)
+    const destinatario = await validarDestinatarioExcepcion(validado.datos.usuario_id, user, context.activa.id, new URL(request.url).searchParams.get('alcance') === 'global')
     if (destinatario) {
       return NextResponse.json({ error: destinatario.error }, { status: destinatario.status })
     }
@@ -100,7 +100,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'ID requerido.' }, { status: 400 })
     }
 
-    const alcance = alcanceExcepciones(user, context.activa.id)
+    const alcance = alcanceExcepciones(user, context.activa.id, new URL(request.url).searchParams.get('alcance') === 'global')
     const [resultado] = await pool.query<ResultSetHeader>(
       `DELETE e FROM excepciones e
        LEFT JOIN usuarios u ON u.id = e.usuario_id
