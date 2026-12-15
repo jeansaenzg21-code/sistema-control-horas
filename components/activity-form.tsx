@@ -7,6 +7,8 @@ import { useAuth } from '@/lib/auth-context'
 import { useCatalogosActividad } from '@/lib/use-catalogos-actividad'
 import { ProgresoServicio } from './servicio-progreso'
 import { ClienteSearch } from './cliente-search'
+import { OutsourcingActivityPicker } from './outsourcing-activity-picker'
+import { bloqueDeActividadOutsourcing, esAreaOutsourcing, esFacturableOutsourcing } from '@/lib/outsourcing-actividades'
 
 export function ActivityForm() {
   const { iniciarActividad, enRefrigerio } = useActividad()
@@ -22,6 +24,8 @@ export function ActivityForm() {
   const [error, setError] = useState<string | null>(null)
   const { tiposDisponibles, servicios, cargandoServicios, sinAsignaciones, clientesVisibles } =
     useCatalogosActividad(clienteId)
+  const esOutsourcing = esAreaOutsourcing(usuario?.area_nombre)
+  const bloqueOutsourcing = bloqueDeActividadOutsourcing(tiposDisponibles.find((tipo) => tipo.id === tipoActividadId) ?? { nombre: '' })
 
   // Cambiar de cliente invalida el servicio: el anterior pertenece a las bolsas de
   // otro cliente y el servidor lo rechaza. Se limpia aqui para no dejar seleccionado
@@ -66,7 +70,7 @@ export function ActivityForm() {
     if (clienteOutsourcing && servicioOutsourcing) setServicioId(servicioOutsourcing.id)
   }, [clienteOutsourcing, servicioOutsourcing])
 
-  const puedeEnviar = tipoActividadId !== '' && !cargando && !enRefrigerio
+  const puedeEnviar = tipoActividadId !== '' && (!esOutsourcing || bloqueOutsourcing !== null) && !cargando && !enRefrigerio
 
   const manejarEnvio = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -76,10 +80,10 @@ export function ActivityForm() {
     const resultado = await iniciarActividad({
       usuario_id: usuario.id,
       tipo_actividad_id: tipoActividadId as number,
-      cliente_id: clienteId ? Number(clienteId) : null,
-      presupuesto_servicio_id: servicioId ? Number(servicioId) : null,
+      cliente_id: bloqueOutsourcing === 'D' ? null : clienteId ? Number(clienteId) : null,
+      presupuesto_servicio_id: bloqueOutsourcing === 'D' ? null : servicioId ? Number(servicioId) : null,
       descripcion: descripcion.trim(),
-      facturable,
+      facturable: esOutsourcing ? esFacturableOutsourcing(bloqueOutsourcing) : facturable,
     })
     setCargando(false)
     if (!resultado.ok) {
@@ -101,8 +105,9 @@ export function ActivityForm() {
 
   return (
     <form onSubmit={manejarEnvio} className="space-y-5 max-md:space-y-3">
+      {esOutsourcing && <OutsourcingActivityPicker tipos={tiposDisponibles} valor={tipoActividadId} onChange={setTipoActividadId} />}
       <div className="grid grid-cols-1 gap-4 max-md:gap-3 md:grid-cols-2 lg:grid-cols-4">
-        <div>
+        {!esOutsourcing && <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">
             Tipo de actividad
           </label>
@@ -125,14 +130,14 @@ export function ActivityForm() {
               className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
             />
           </div>
-        </div>
+        </div>}
 
-        <div>
+        {bloqueOutsourcing !== 'D' && <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">Cliente</label>
           <ClienteSearch clientes={clientesVisibles} value={clienteId} onChange={cambiarCliente} />
-        </div>
+        </div>}
 
-        <div>
+        {bloqueOutsourcing !== 'D' && <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">Servicio</label>
           <div className="relative">
             {clienteOutsourcing ? (
@@ -173,7 +178,7 @@ export function ActivityForm() {
               </span>
             </p>
           )}
-        </div>
+        </div>}
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">Cargo</label>
@@ -186,7 +191,7 @@ export function ActivityForm() {
         </div>
       </div>
 
-      {servicioElegido && <ProgresoServicio servicio={servicioElegido} />}
+      {bloqueOutsourcing !== 'D' && servicioElegido && <ProgresoServicio servicio={servicioElegido} />}
 
       <div>
         <label className="mb-1.5 block text-sm font-medium text-foreground">Descripción</label>
@@ -199,7 +204,7 @@ export function ActivityForm() {
         />
       </div>
 
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 transition-colors hover:border-[#7c3aed]/50">
+      {!esOutsourcing && <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 transition-colors hover:border-[#7c3aed]/50">
         <input
           type="checkbox"
           checked={facturable}
@@ -212,7 +217,7 @@ export function ActivityForm() {
             Marca la casilla si las horas se pueden facturar al cliente.
           </span>
         </span>
-      </label>
+      </label>}
 
       <div className="flex flex-col gap-3 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs leading-relaxed text-muted-foreground">

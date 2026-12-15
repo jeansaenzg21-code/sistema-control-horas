@@ -368,7 +368,7 @@ export function DashboardAdministrador() {
         valor: indice === 3 ? String(clientes.length) : metrica.valor,
         detalle: indice === 4 ? formatoHoras(totalContratadas) + ' contratadas' : metrica.detalle,
       }))}
-      divisiones={divisiones}
+      divisiones={divisiones.map((fila) => ({ ...fila, empresa_id: areas.find((area) => area.id === fila.id)?.empresa_id ?? null }))}
       empresas={horasPorEmpresa}
       integrantes={listaUsuarios.filter((persona) => persona.activo && ROLES_COLABORADOR.includes(persona.rol))}
       cartera={areasCartera} estados={estados}

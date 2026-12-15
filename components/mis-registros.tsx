@@ -7,6 +7,7 @@ import { useRegistros } from '@/lib/use-registros'
 import { useActividad } from '@/lib/actividad-context'
 import type { Actividad } from '@/lib/types'
 import { esFacturable, esNoFacturable, fechaLocalISO, formatHora } from '@/lib/utils'
+import { etiquetaActividadOutsourcing } from '@/lib/outsourcing-actividades'
 
 const POR_PAGINA = 40
 
@@ -212,7 +213,7 @@ export function MisRegistros() {
                         <span>{fila.registro.descripcion}</span>
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {fila.registro.tipo_actividad_nombre || ''}
+                        {etiquetaActividadOutsourcing(fila.registro.tipo_actividad_nombre, fila.registro.area_nombre)}
                         {fila.registro.proyecto_nombre ? ` · ${fila.registro.proyecto_nombre}` : ''}
                         {esFacturable(fila.registro.facturable)
                           ? ' · Facturable'

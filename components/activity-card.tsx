@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { CalendarDays, Clock3, FolderKanban, Pause, Play, Square, Tag, UserRound } from 'lucide-react'
 import { useActividad } from '@/lib/actividad-context'
 import { cn, formatFecha, formatHora } from '@/lib/utils'
+import { etiquetaActividadOutsourcing } from '@/lib/outsourcing-actividades'
 
 function formatearTiempo(ms: number): string {
   const totalSegundos = Math.max(0, Math.floor(ms / 1000))
@@ -47,7 +48,7 @@ export function ActivityCard() {
 
   const campos = [
     { etiqueta: 'Cargo', valor: actividadActual.cargo || '—', icono: <UserRound size={14} /> },
-    { etiqueta: 'Tipo de actividad', valor: actividadActual.tipo_actividad_nombre || '—', icono: <Tag size={14} /> },
+    { etiqueta: 'Tipo de actividad', valor: etiquetaActividadOutsourcing(actividadActual.tipo_actividad_nombre, actividadActual.area_nombre) || '—', icono: <Tag size={14} /> },
     { etiqueta: 'Cliente', valor: actividadActual.cliente_nombre || 'Sin cliente', icono: <UserRound size={14} /> },
     ...(actividadActual.proyecto_nombre ? [{ etiqueta: 'Proyecto', valor: actividadActual.proyecto_nombre, icono: <FolderKanban size={14} /> }] : []),
     { etiqueta: 'Fecha', valor: formatFecha(actividadActual.inicio), icono: <CalendarDays size={14} /> },

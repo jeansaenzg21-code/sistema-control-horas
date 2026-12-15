@@ -12,7 +12,7 @@ import { SelectorDivision } from './selector-division'
 import { formatoHoras, primerNombreYApellido } from '@/lib/utils'
 
 type Metric = { titulo: string; valor: string; detalle: string; icono: LucideIcon; tono: string }
-type Division = { id: number | null; nombre: string; horas: number }
+type Division = { id: number | null; nombre: string; horas: number; empresa_id?: number | null }
 type PortfolioRow = { id: number; nombre: string; clientes: number; contratadas: number; consumidas: number; disponibles: number; excedidas: number; riesgo: number }
 type Props = {
   desde: string
@@ -39,11 +39,15 @@ type Props = {
 export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, reintentar, error, metricas, divisiones, empresas, integrantes, cartera, estados, facturables, noFacturables, pendientes, sinRegistro, riesgo, presupuestos }: Props) {
   const { usuario, empresaActiva, adminVistaGlobal } = useAuth()
   const global = usuario?.rol === 'admin' && adminVistaGlobal
+  const [empresaSeleccionada, setEmpresaSeleccionada] = useState<number | null>(null)
   const [division, setDivision] = useState<number | null>(null)
   const [fechasAbiertas, setFechasAbiertas] = useState(false)
   const [rango, setRango] = useState({ desde, hasta })
   const fecha = (valor: string) => valor.split('-').reverse().join('/')
-  const divisionActiva = division == null || division === -1 ? undefined : divisiones.find((fila) => fila.id === division)
+  const divisionesEmpresa = global && empresaSeleccionada != null
+    ? divisiones.filter((fila) => fila.empresa_id === empresaSeleccionada)
+    : divisiones
+  const divisionActiva = division == null ? undefined : divisionesEmpresa.find((fila) => fila.id === division)
   const horasDivision = useQuery({
     queryKey: ['horas-periodo-division', global ? 'global' : empresaActiva?.id, usuario?.id, divisionActiva?.id, desde, hasta],
     enabled: Boolean(divisionActiva && usuario && empresaActiva && hasta),
@@ -60,7 +64,7 @@ export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, r
     ? integrantes.filter((persona) => persona.area_id === divisionActiva.id)
       .map((persona) => ({ ...persona, nombre: primerNombreYApellido(persona.nombre, persona.correo), horas: horasDivision.data?.get(persona.id) ?? 0 }))
       .sort((a, b) => b.horas - a.horas || a.nombre.localeCompare(b.nombre, 'es'))
-    : global && division === null ? empresas : divisiones
+    : global && empresaSeleccionada === null ? empresas : divisionesEmpresa
   const columnas = Math.max(1, visibles.length)
   const anchoColumna = divisionActiva ? 120 : 80
   const maxHoras = Math.max(0, ...visibles.map((fila) => fila.horas))
@@ -126,16 +130,26 @@ export function DashboardAdminVista({ desde, hasta, onChange, cargando, listo, r
             <section className="ad-card ad-panel ad-hours-panel">
               <div className="ad-heading">
                 <h2><BarChart3 />Horas registradas</h2>
-                <SelectorDivision
-                  etiqueta="Filtrar horas por división"
-                  todas={global ? 'Por empresa' : 'Todas las divisiones'}
-                  areas={global ? [{ id: -1, nombre: 'Todas las divisiones' }, ...divisiones.flatMap(({ id, nombre }) => id === null ? [] : [{ id, nombre }])] : divisiones.flatMap(({ id, nombre }) => id === null ? [] : [{ id, nombre }])}
-                  areaId={division == null ? '' : String(division)}
-                  onChange={(id) => setDivision(id ? Number(id) : null)}
-                />
+                <div className="flex flex-wrap items-center gap-2">
+                  {global && <SelectorDivision
+                    etiqueta="Filtrar horas por empresa"
+                    etiquetaOpciones="Empresas"
+                    todas="Todas las empresas"
+                    areas={empresas.flatMap(({ id, nombre }) => id === null ? [] : [{ id, nombre }])}
+                    areaId={empresaSeleccionada == null ? '' : String(empresaSeleccionada)}
+                    onChange={(id) => { setEmpresaSeleccionada(id ? Number(id) : null); setDivision(null) }}
+                  />}
+                  {(!global || empresaSeleccionada != null) && <SelectorDivision
+                    etiqueta="Filtrar horas por división"
+                    todas="Todas las divisiones"
+                    areas={divisionesEmpresa.flatMap(({ id, nombre }) => id === null ? [] : [{ id, nombre }])}
+                    areaId={division == null ? '' : String(division)}
+                    onChange={(id) => setDivision(id ? Number(id) : null)}
+                  />}
+                </div>
               </div>
               <p className="px-4 text-xs text-muted-foreground">
-                {divisionActiva ? `Del ${fecha(desde)} al ${fecha(hasta)} · ${visibles.length} integrantes` : global && division === null ? `${empresas.length} empresas · del ${fecha(desde)} al ${fecha(hasta)}` : `${divisiones.length} divisiones · incluye las que tienen 0 horas`}
+                {divisionActiva ? `Del ${fecha(desde)} al ${fecha(hasta)} · ${visibles.length} integrantes` : global && empresaSeleccionada === null ? `${empresas.length} empresas · del ${fecha(desde)} al ${fecha(hasta)}` : `${divisionesEmpresa.length} divisiones · incluye las que tienen 0 horas`}
               </p>
               {divisionActiva && horasDivision.isError ? (
                 <p className="ad-empty" role="alert">{horasDivision.error.message} <button type="button" className="underline" onClick={() => void horasDivision.refetch()}>Reintentar</button></p>

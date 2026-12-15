@@ -39,6 +39,7 @@ export interface SessionUser {
   usuario: string
   rol: string
   area_id: number | null
+  area_nombre?: string | null
   cargo: string | null
   especialidad: string | null
   activo: boolean
@@ -136,10 +137,11 @@ export async function getUserFromRequest(request: Request): Promise<SessionUser 
 
   const trainees = await tieneColumnasTrainee()
   const [rows] = await pool.query(
-    `SELECT s.usuario_id, s.empresa_id, s.vista_admin, u.nombre, u.correo, u.usuario, u.rol, u.area_id, u.cargo, u.especialidad, u.activo, ${trainees ? '(u.trainee_inicio IS NOT NULL)' : '0'} AS es_trainee,
+    `SELECT s.usuario_id, s.empresa_id, s.vista_admin, u.nombre, u.correo, u.usuario, u.rol, u.area_id, ar.nombre AS area_nombre, u.cargo, u.especialidad, u.activo, ${trainees ? '(u.trainee_inicio IS NOT NULL)' : '0'} AS es_trainee,
             (SELECT COUNT(*) FROM usuarios_admin_delegados d WHERE d.usuario_id = u.id) AS tiene_vista_admin
      FROM sesiones s
      INNER JOIN usuarios u ON u.id = s.usuario_id
+     LEFT JOIN areas ar ON ar.id = u.area_id
      WHERE s.token = ? AND s.expira_en > NOW()
        ${trainees ? CONDICION_TRAINEE : ''}`,
     [hashToken(token)]
@@ -175,6 +177,7 @@ export async function getUserFromRequest(request: Request): Promise<SessionUser 
     vista_admin_disponible: vistaAdminDisponible,
     vista_admin_activa: vistaAdminActiva,
     area_id: s.area_id == null ? null : Number(s.area_id),
+    area_nombre: s.area_nombre == null ? null : String(s.area_nombre),
     cargo: s.cargo == null ? null : String(s.cargo),
     especialidad: s.especialidad == null ? null : String(s.especialidad),
     activo: Boolean(s.activo),

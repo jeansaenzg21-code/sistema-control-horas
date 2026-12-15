@@ -9,6 +9,8 @@ import { cn, fechaLocalISO } from '@/lib/utils'
 import { cruzaRefrigerio } from '@/lib/refrigerio'
 import { ProgresoServicio } from './servicio-progreso'
 import { ClienteSearch } from './cliente-search'
+import { OutsourcingActivityPicker } from './outsourcing-activity-picker'
+import { bloqueDeActividadOutsourcing, esAreaOutsourcing, esFacturableOutsourcing } from '@/lib/outsourcing-actividades'
 
 /**
  * Registro de un bloque de trabajo ya terminado.
@@ -34,6 +36,8 @@ export function RegistroDiaForm() {
   const [mensaje, setMensaje] = useState<{ tipo: 'ok' | 'error'; texto: string } | null>(null)
   const { tiposDisponibles, servicios, cargandoServicios, sinAsignaciones, clientesVisibles } =
     useCatalogosActividad(clienteId)
+  const esOutsourcing = esAreaOutsourcing(usuario?.area_nombre)
+  const bloqueOutsourcing = bloqueDeActividadOutsourcing(tiposDisponibles.find((tipo) => tipo.id === tipoActividadId) ?? { nombre: '' })
 
   useEffect(() => {
     const actual = fechaLocalISO(new Date())
@@ -76,7 +80,7 @@ export function RegistroDiaForm() {
     && cruzaRefrigerio(new Date(`${fecha}T${horaInicio}:00`), new Date(`${fecha}T${horaFin}:00`))
 
   const puedeEnviar =
-    tipoActividadId !== '' && fecha !== '' && horaInicio !== '' && horaFin !== '' && !finInvalido && !cruzaHorarioRefrigerio && !enRefrigerio && !cargando
+    tipoActividadId !== '' && (!esOutsourcing || bloqueOutsourcing !== null) && fecha !== '' && horaInicio !== '' && horaFin !== '' && !finInvalido && !cruzaHorarioRefrigerio && !enRefrigerio && !cargando
 
   const manejarEnvio = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -103,10 +107,10 @@ export function RegistroDiaForm() {
     const resultado = await iniciarActividad({
       usuario_id: usuario.id,
       tipo_actividad_id: tipoActividadId as number,
-      cliente_id: clienteId ? Number(clienteId) : null,
-      presupuesto_servicio_id: servicioId ? Number(servicioId) : null,
+      cliente_id: bloqueOutsourcing === 'D' ? null : clienteId ? Number(clienteId) : null,
+      presupuesto_servicio_id: bloqueOutsourcing === 'D' ? null : servicioId ? Number(servicioId) : null,
       descripcion: descripcion.trim(),
-      facturable,
+      facturable: esOutsourcing ? esFacturableOutsourcing(bloqueOutsourcing) : facturable,
       inicio,
       fin,
     })
@@ -127,6 +131,7 @@ export function RegistroDiaForm() {
 
   return (
     <form onSubmit={manejarEnvio} className="space-y-4">
+      {esOutsourcing && <OutsourcingActivityPicker tipos={tiposDisponibles} valor={tipoActividadId} onChange={setTipoActividadId} />}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">Fecha</label>
@@ -177,7 +182,7 @@ export function RegistroDiaForm() {
           )}
         </div>
 
-        <div>
+        {!esOutsourcing && <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">Tipo de actividad</label>
           <div className="relative">
             <select
@@ -198,14 +203,14 @@ export function RegistroDiaForm() {
               className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
             />
           </div>
-        </div>
+        </div>}
 
-        <div>
+        {bloqueOutsourcing !== 'D' && <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">Cliente</label>
           <ClienteSearch clientes={clientesVisibles} value={clienteId} onChange={setClienteId} />
-        </div>
+        </div>}
 
-        <div>
+        {bloqueOutsourcing !== 'D' && <div>
           <label className="mb-1.5 block text-sm font-medium text-foreground">Servicio</label>
           <div className="relative">
             {clienteOutsourcing ? (
@@ -246,10 +251,10 @@ export function RegistroDiaForm() {
               </span>
             </p>
           )}
-        </div>
+        </div>}
       </div>
 
-      {servicioElegido && (
+      {bloqueOutsourcing !== 'D' && servicioElegido && (
         <ProgresoServicio
           servicio={servicioElegido}
           minutosPrevistos={minutos != null && minutos > 0 ? minutos : null}
@@ -267,7 +272,7 @@ export function RegistroDiaForm() {
         />
       </div>
 
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 transition-colors hover:border-[#7c3aed]/50">
+      {!esOutsourcing && <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 transition-colors hover:border-[#7c3aed]/50">
         <input
           type="checkbox"
           checked={facturable}
@@ -280,7 +285,7 @@ export function RegistroDiaForm() {
             Marca la casilla si las horas se pueden facturar al cliente.
           </span>
         </span>
-      </label>
+      </label>}
 
       {mensaje && (
         <div

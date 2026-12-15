@@ -53,9 +53,9 @@ export async function POST(request: Request) {
 
     const trainees = await tieneColumnasTrainee()
     const [rows] = await pool.query(
-      `SELECT u.id, u.nombre, u.correo, u.usuario, u.password_hash, u.rol, u.area_id, u.cargo, u.especialidad, u.activo,
+      `SELECT u.id, u.nombre, u.correo, u.usuario, u.password_hash, u.rol, u.area_id, ar.nombre AS area_nombre, u.cargo, u.especialidad, u.activo,
               ${trainees ? '(u.trainee_inicio IS NOT NULL)' : '0'} AS es_trainee
-       FROM usuarios u WHERE u.usuario = ? ${trainees ? CONDICION_TRAINEE : ''}`,
+       FROM usuarios u LEFT JOIN areas ar ON ar.id = u.area_id WHERE u.usuario = ? ${trainees ? CONDICION_TRAINEE : ''}`,
       [usuarioClave]
     )
     const usuarios = rows as Array<Record<string, unknown>>

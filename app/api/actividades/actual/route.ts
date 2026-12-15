@@ -18,6 +18,7 @@ export async function GET(request: Request) {
         a.inicio, a.fin, a.estado, a.revisado_por, a.revisado_en, a.observacion_revision, a.created_at,
         u.nombre AS usuario_nombre, u.cargo, u.especialidad, u.supervisor_id,
         ta.nombre AS tipo_actividad_nombre,
+        ar.nombre AS area_nombre,
         c.nombre AS cliente_nombre,
         COALESCE(
           (SELECT SUM(TIMESTAMPDIFF(SECOND, p.inicio, COALESCE(p.fin, NOW())))
