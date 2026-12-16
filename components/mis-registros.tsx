@@ -1,13 +1,17 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Inbox } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Inbox, Pencil, X } from 'lucide-react'
 import { StatusBadge } from './status-badge'
 import { useRegistros } from '@/lib/use-registros'
 import { useActividad } from '@/lib/actividad-context'
 import type { Actividad } from '@/lib/types'
 import { esFacturable, esNoFacturable, fechaLocalISO, formatHora } from '@/lib/utils'
-import { etiquetaActividadOutsourcing } from '@/lib/outsourcing-actividades'
+import { bloqueDeActividadOutsourcing, esFacturableOutsourcing, etiquetaActividadOutsourcing } from '@/lib/outsourcing-actividades'
+import { useAuth } from '@/lib/auth-context'
+import { useCatalogosActividad } from '@/lib/use-catalogos-actividad'
+import { opcionesApi } from '@/lib/api-cliente'
+import { veTodaLaEmpresa } from '@/lib/permisos'
 
 const POR_PAGINA = 40
 
@@ -64,7 +68,9 @@ type Fila =
 
 export function MisRegistros() {
   const registros = useRegistros()
-  const { hayMasHistorial, cargarMasHistorial } = useActividad()
+  const { hayMasHistorial, cargarMasHistorial, cargarHistorial } = useActividad()
+  const { usuario } = useAuth()
+  const [editando, setEditando] = useState<Actividad | null>(null)
   const [mes, setMes] = useState(mesKeyActual)
   const [visibles, setVisibles] = useState(POR_PAGINA)
   const [sobrescrito, setSobrescrito] = useState<Record<string, boolean>>({})
@@ -178,7 +184,7 @@ export function MisRegistros() {
                   const abierto = !esColapsado(fila.fecha)
                   return (
                     <tr key={fila.key} className="border-b border-border bg-muted/40">
-                      <td colSpan={5} className="px-2 py-1">
+                      <td colSpan={6} className="px-2 py-1">
                         <button
                           onClick={() => toggleDia(fila.fecha)}
                           className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60"
@@ -234,6 +240,13 @@ export function MisRegistros() {
                     <td className="px-4 py-2.5">
                       <StatusBadge estado={fila.registro.estado} />
                     </td>
+                    <td className="px-3 py-2.5 text-right">
+                      {fila.registro.estado === 'PENDIENTE_APROBACION' && fila.registro.usuario_id === usuario?.id && (
+                        <button type="button" onClick={() => setEditando(fila.registro)} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-violet-500 hover:text-violet-300">
+                          <Pencil size={13} /> Editar
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 )
               })}
@@ -259,6 +272,58 @@ export function MisRegistros() {
           )}
         </div>
       )}
+      {editando && (
+        <EditarRegistro registro={editando} onCerrar={() => setEditando(null)} onGuardado={async () => {
+          setEditando(null)
+          if (usuario) await cargarHistorial(usuario.id, !veTodaLaEmpresa(usuario))
+        }} />
+      )}
+    </div>
+  )
+}
+
+function EditarRegistro({ registro, onCerrar, onGuardado }: { registro: Actividad; onCerrar: () => void; onGuardado: () => Promise<void> }) {
+  const { tiposDisponibles } = useCatalogosActividad('')
+  const [descripcion, setDescripcion] = useState(registro.descripcion ?? '')
+  const [tipoId, setTipoId] = useState(registro.tipo_actividad_id)
+  const [fecha, setFecha] = useState(fechaLocalISO(registro.inicio))
+  const [inicio, setInicio] = useState(formatHora(registro.inicio))
+  const [fin, setFin] = useState(registro.fin ? formatHora(registro.fin) : '')
+  const [facturable, setFacturable] = useState(registro.facturable)
+  const [ocupado, setOcupado] = useState(false)
+  const [error, setError] = useState('')
+  const outsourcing = (registro.area_nombre ?? '').toLocaleLowerCase().trim() === 'outsourcing'
+  const bloque = outsourcing ? bloqueDeActividadOutsourcing(tiposDisponibles.find((tipo) => tipo.id === tipoId) ?? { nombre: registro.tipo_actividad_nombre ?? '' }) : null
+  const guardar = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setError('')
+    setOcupado(true)
+    try {
+      const res = await fetch(`/api/actividades/${registro.id}`, opcionesApi({ method: 'PATCH', body: {
+        descripcion, tipo_actividad_id: tipoId, facturable: outsourcing ? esFacturableOutsourcing(bloque) : facturable,
+        inicio: new Date(`${fecha}T${inicio}:00`).toISOString(),
+        fin: new Date(`${fecha}T${fin}:00`).toISOString(),
+      } }))
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'No se pudo guardar el registro.')
+      await onGuardado()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo guardar el registro.')
+    } finally {
+      setOcupado(false)
+    }
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onCerrar() }}>
+      <form onSubmit={guardar} className="w-full max-w-xl space-y-4 rounded-2xl border border-border bg-card p-6 shadow-2xl" aria-label="Editar registro pendiente">
+        <div className="flex items-center justify-between"><div><h2 className="text-lg font-semibold">Editar actividad pendiente</h2><p className="text-xs text-muted-foreground">Los cambios quedarán sujetos a aprobación.</p></div><button type="button" onClick={onCerrar} aria-label="Cerrar"><X size={20}/></button></div>
+        <label className="block text-sm">Actividad<select value={tipoId} onChange={(e) => setTipoId(Number(e.target.value))} className="mt-1 w-full rounded-lg border border-border bg-background p-2" required>{!tiposDisponibles.some((t) => t.id === tipoId) && <option value={tipoId}>{registro.tipo_actividad_nombre || 'Actividad actual'}</option>}{tiposDisponibles.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}</select></label>
+        <label className="block text-sm">Descripción<textarea value={descripcion} onChange={(e) => setDescripcion(e.target.value)} maxLength={2000} rows={3} className="mt-1 w-full rounded-lg border border-border bg-background p-2" /></label>
+        <div className="grid grid-cols-3 gap-3"><label className="text-sm">Fecha<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required className="mt-1 w-full rounded-lg border border-border bg-background p-2" /></label><label className="text-sm">Inicio<input type="time" value={inicio} onChange={(e) => setInicio(e.target.value)} required className="mt-1 w-full rounded-lg border border-border bg-background p-2" /></label><label className="text-sm">Fin<input type="time" value={fin} onChange={(e) => setFin(e.target.value)} required className="mt-1 w-full rounded-lg border border-border bg-background p-2" /></label></div>
+        {!outsourcing && <label className="block text-sm">Facturabilidad<select value={facturable === null ? '' : facturable ? '1' : '0'} onChange={(e) => setFacturable(e.target.value === '' ? null : e.target.value === '1')} className="mt-1 w-full rounded-lg border border-border bg-background p-2"><option value="">Por definir</option><option value="1">Facturable</option><option value="0">No facturable</option></select></label>}
+        {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+        <div className="flex justify-end gap-2"><button type="button" onClick={onCerrar} className="rounded-lg border border-border px-4 py-2 text-sm">Cancelar</button><button disabled={ocupado} className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{ocupado ? 'Guardando…' : 'Guardar cambios'}</button></div>
+      </form>
     </div>
   )
 }

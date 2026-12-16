@@ -12,8 +12,87 @@ import {
   puedeVerActividad,
 } from '@/lib/observaciones'
 import { crearNotificacion } from '@/lib/notificaciones'
+import { validarMarcaTiempoCliente } from '@/lib/operaciones-moviles'
+import { cruzaRefrigerio } from '@/lib/refrigerio'
+import { notifyActivityChange } from '@/lib/events'
+import { esAreaOutsourcing, bloqueDeActividadOutsourcing, esFacturableOutsourcing } from '@/lib/outsourcing-actividades'
 
 const OBSERVACION_MAX = 2000
+
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  let conexion: PoolConnection | null = null
+  try {
+    const user = await getUserFromRequest(request)
+    if (!user) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 })
+    const id = Number((await params).id)
+    if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Actividad inválida.' }, { status: 400 })
+    const body = await request.json() as Record<string, unknown>
+    const permitidos = ['descripcion', 'inicio', 'fin', 'tipo_actividad_id', 'facturable']
+    if (!body || Object.keys(body).some((campo) => !permitidos.includes(campo))) {
+      return NextResponse.json({ error: 'La edición contiene campos no permitidos.' }, { status: 400 })
+    }
+    const descripcion = body.descripcion
+    if (typeof descripcion !== 'string' || descripcion.trim().length > 2000) {
+      return NextResponse.json({ error: 'La descripción no es válida.' }, { status: 400 })
+    }
+    const inicio = validarMarcaTiempoCliente(body.inicio, 'hora de inicio')
+    const fin = validarMarcaTiempoCliente(body.fin, 'hora de finalización')
+    if (!inicio?.ok || !fin?.ok || fin.fecha <= inicio.fecha || cruzaRefrigerio(inicio.fecha, fin.fecha)) {
+      return NextResponse.json({ error: 'Revisa el inicio y fin. El bloque debe tener duración positiva y no cruzar el refrigerio.' }, { status: 400 })
+    }
+    const tipoId = Number(body.tipo_actividad_id)
+    if (!Number.isInteger(tipoId) || tipoId <= 0 || (body.facturable !== null && typeof body.facturable !== 'boolean')) {
+      return NextResponse.json({ error: 'Actividad o facturabilidad inválida.' }, { status: 400 })
+    }
+    conexion = await pool.getConnection()
+    await conexion.beginTransaction()
+    const [rows] = await conexion.query<RowDataPacket[]>(
+      `SELECT a.usuario_id, a.estado, a.inicio, a.fin, ar.nombre AS area_nombre,
+              (SELECT COUNT(*) FROM pausas p WHERE p.actividad_id = a.id) AS pausas
+       FROM actividades a JOIN usuarios u ON u.id = a.usuario_id
+       JOIN areas ar ON ar.id = u.area_id WHERE a.id = ? FOR UPDATE`, [id],
+    )
+    const actividad = rows[0]
+    if (!actividad) return NextResponse.json({ error: 'Actividad no encontrada.' }, { status: 404 })
+    if (Number(actividad.usuario_id) !== user.id) return NextResponse.json({ error: 'Solo puedes editar tus propios registros.' }, { status: 403 })
+    if (actividad.estado !== 'PENDIENTE_APROBACION') return NextResponse.json({ error: 'Este registro ya no está pendiente de aprobación.' }, { status: 409 })
+    if (!actividad.fin) return NextResponse.json({ error: 'El registro no está finalizado.' }, { status: 409 })
+    if (Number(actividad.pausas) > 0 && (new Date(actividad.inicio).getTime() !== inicio.fecha.getTime() || new Date(actividad.fin).getTime() !== fin.fecha.getTime())) {
+      return NextResponse.json({ error: 'Este registro contiene pausas; sus horas no se pueden cambiar sin alterar la duración real.' }, { status: 409 })
+    }
+    const [tipos] = await conexion.query<RowDataPacket[]>(
+      `SELECT ta.nombre FROM tipos_actividad ta JOIN usuarios u ON u.id = ?
+       WHERE ta.id = ? AND ta.activo = TRUE AND
+       (ta.area_id = u.area_id OR (ta.es_general = TRUE AND NOT EXISTS
+         (SELECT 1 FROM tipos_actividad propio WHERE propio.area_id = u.area_id AND propio.activo = TRUE AND propio.es_general = FALSE))) LIMIT 1`,
+      [user.id, tipoId],
+    )
+    if (!tipos.length) return NextResponse.json({ error: 'La actividad no está disponible para tu división.' }, { status: 400 })
+    const bloque = esAreaOutsourcing(actividad.area_nombre) ? bloqueDeActividadOutsourcing({ nombre: String(tipos[0].nombre) }) : null
+    if (esAreaOutsourcing(actividad.area_nombre) && (!bloque || body.facturable !== esFacturableOutsourcing(bloque))) {
+      return NextResponse.json({ error: 'La facturabilidad debe coincidir con el bloque de Outsourcing.' }, { status: 400 })
+    }
+    const [actualizada] = await conexion.query<ResultSetHeader>(
+      `UPDATE actividades SET descripcion = ?, inicio = ?, fin = ?, tipo_actividad_id = ?, facturable = ?
+       WHERE id = ? AND usuario_id = ? AND estado = 'PENDIENTE_APROBACION'`,
+      [descripcion.trim() || null, inicio.fecha, fin.fecha, tipoId, body.facturable === null ? null : body.facturable ? 1 : 0, id, user.id],
+    )
+    if (actualizada.affectedRows !== 1) return NextResponse.json({ error: 'El estado cambió. Vuelve a cargar los registros.' }, { status: 409 })
+    await conexion.commit()
+    conexion.release()
+    conexion = null
+    notifyActivityChange(user.id)
+    return NextResponse.json({ ok: true })
+  } catch (error) {
+    console.error('Error al editar actividad pendiente:', error)
+    return NextResponse.json({ error: 'No se pudo editar la actividad.' }, { status: 500 })
+  } finally {
+    if (conexion) {
+      await conexion.rollback().catch(() => undefined)
+      conexion.release()
+    }
+  }
+}
 
 async function getContextoActivo(request: Request) {
   const user = await getUserFromRequest(request)
