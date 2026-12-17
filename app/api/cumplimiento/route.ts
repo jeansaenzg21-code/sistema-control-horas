@@ -287,7 +287,7 @@ export async function GET(request: Request) {
          FROM registros_permiso_ausencia r JOIN usuarios u ON u.id = r.usuario_id
          JOIN areas ar ON ar.id = u.area_id
          WHERE DATE(r.inicio) BETWEEN ? AND ? ${global ? '' : 'AND ar.empresa_id = ?'}
-         GROUP BY r.usuario_id, DATE(r.inicio)`,
+         GROUP BY r.usuario_id, DATE_FORMAT(r.inicio, '%Y-%m-%d')`,
         global ? [desde, hasta] : [desde, hasta, context.activa.id],
       )
       for (const fila of permisos as Array<{ usuario_id: number; fecha: string; minutos: number }>) {
