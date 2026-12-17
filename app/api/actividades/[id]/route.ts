@@ -51,7 +51,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     await conexion.query('SELECT id FROM usuarios WHERE id = ? FOR UPDATE', [user.id])
     const [rows] = await conexion.query<RowDataPacket[]>(
       `SELECT a.usuario_id, a.estado, a.inicio, a.fin, ar.nombre AS area_nombre,
-              (SELECT COUNT(*) FROM pausas p WHERE p.actividad_id = a.id) AS pausas
+              (SELECT COALESCE(SUM(TIMESTAMPDIFF(SECOND, p.inicio, COALESCE(p.fin, NOW()))), 0)
+               FROM pausas p WHERE p.actividad_id = a.id) AS segundos_pausa
        FROM actividades a JOIN usuarios u ON u.id = a.usuario_id
        JOIN areas ar ON ar.id = u.area_id WHERE a.id = ? FOR UPDATE`, [id],
     )
@@ -60,8 +61,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (Number(actividad.usuario_id) !== user.id) return NextResponse.json({ error: 'Solo puedes editar tus propios registros.' }, { status: 403 })
     if (actividad.estado !== 'PENDIENTE_APROBACION') return NextResponse.json({ error: 'Este registro ya no está pendiente de aprobación.' }, { status: 409 })
     if (!actividad.fin) return NextResponse.json({ error: 'El registro no está finalizado.' }, { status: 409 })
-    if (Number(actividad.pausas) > 0 && (new Date(actividad.inicio).getTime() !== inicio.fecha.getTime() || new Date(actividad.fin).getTime() !== fin.fecha.getTime())) {
-      return NextResponse.json({ error: 'Este registro contiene pausas; sus horas no se pueden cambiar sin alterar la duración real.' }, { status: 409 })
+    if ((fin.fecha.getTime() - inicio.fecha.getTime()) / 1000 <= Number(actividad.segundos_pausa)) {
+      return NextResponse.json({ error: 'El nuevo horario debe durar más que las pausas ya registradas.' }, { status: 400 })
     }
     if (await columnaExiste('registros_permiso_ausencia', 'id')) {
       const [cruces] = await conexion.query<RowDataPacket[]>(
