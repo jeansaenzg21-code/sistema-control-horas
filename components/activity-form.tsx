@@ -9,12 +9,18 @@ import { ProgresoServicio } from './servicio-progreso'
 import { ClienteSearch } from './cliente-search'
 import { OutsourcingActivityPicker } from './outsourcing-activity-picker'
 import { bloqueDeActividadOutsourcing, esAreaOutsourcing, esFacturableOutsourcing } from '@/lib/outsourcing-actividades'
+import { fechaLocalISO } from '@/lib/utils'
+import { RegistrarPermisoAusencia, usePermisosAusencia } from './registrar-permiso-ausencia'
 
 export function ActivityForm() {
   const { iniciarActividad, enRefrigerio } = useActividad()
   const { usuario, empresaActiva } = useAuth()
   const claveBorrador = usuario && empresaActiva ? 'pc_actividad_borrador:' + empresaActiva.id + ':' + usuario.id : null
   const [tipoActividadId, setTipoActividadId] = useState<number | ''>('')
+  const [permisoId, setPermisoId] = useState<number | null>(null)
+  const [fechaPermiso, setFechaPermiso] = useState('')
+  const [inicioPermiso, setInicioPermiso] = useState('')
+  const [finPermiso, setFinPermiso] = useState('')
   const [clienteId, setClienteId] = useState<number | ''>('')
   const [servicioId, setServicioId] = useState<number | ''>('')
   const [descripcion, setDescripcion] = useState('')
@@ -25,6 +31,8 @@ export function ActivityForm() {
   const { tiposDisponibles, servicios, cargandoServicios, sinAsignaciones, clientesVisibles } =
     useCatalogosActividad(clienteId)
   const esOutsourcing = esAreaOutsourcing(usuario?.area_nombre)
+  const permisos = usePermisosAusencia()
+  const permisoElegido = permisos.find((permiso) => permiso.id === permisoId)
   const bloqueOutsourcing = bloqueDeActividadOutsourcing(tiposDisponibles.find((tipo) => tipo.id === tipoActividadId) ?? { nombre: '' })
 
   // Cambiar de cliente invalida el servicio: el anterior pertenece a las bolsas de
@@ -49,6 +57,8 @@ export function ActivityForm() {
       setAvisoBorrador('No se pudo recuperar el borrador.')
     }
   }, [claveBorrador])
+
+  useEffect(() => { setFechaPermiso(fechaLocalISO(new Date())) }, [])
 
   const guardarBorrador = () => {
     if (!claveBorrador) return
@@ -103,6 +113,23 @@ export function ActivityForm() {
     setFacturable(false)
   }
 
+  if (permisoElegido) return (
+    <div className="space-y-4">
+      <div className="max-w-xl">
+        <label className="mb-1.5 block text-sm font-medium text-foreground">Tipo de actividad</label>
+        <select value={`permiso:${permisoElegido.id}`} onChange={(e) => {
+          if (e.target.value.startsWith('permiso:')) setPermisoId(Number(e.target.value.slice(8)))
+          else { setPermisoId(null); setTipoActividadId(e.target.value ? Number(e.target.value) : '') }
+        }} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground">
+          <option value="">Selecciona un tipo...</option>
+          {tiposDisponibles.map((tipo) => <option key={tipo.id} value={tipo.id}>{tipo.codigo ? `${tipo.codigo} · ${tipo.nombre}` : tipo.nombre}</option>)}
+          {permisos.map((permiso) => <option key={`permiso:${permiso.id}`} value={`permiso:${permiso.id}`}>Permiso · {permiso.nombre}</option>)}
+        </select>
+      </div>
+      <RegistrarPermisoAusencia key={permisoElegido.id} permiso={permisoElegido} fecha={fechaPermiso} inicio={inicioPermiso} fin={finPermiso} onFecha={setFechaPermiso} onInicio={setInicioPermiso} onFin={setFinPermiso} />
+    </div>
+  )
+
   return (
     <form onSubmit={manejarEnvio} className="space-y-5 max-md:space-y-3">
       {esOutsourcing && <OutsourcingActivityPicker tipos={tiposDisponibles} valor={tipoActividadId} onChange={setTipoActividadId} />}
@@ -114,7 +141,10 @@ export function ActivityForm() {
           <div className="relative">
             <select
               value={tipoActividadId}
-              onChange={(e) => setTipoActividadId(e.target.value ? Number(e.target.value) : '')}
+              onChange={(e) => {
+                if (e.target.value.startsWith('permiso:')) setPermisoId(Number(e.target.value.slice(8)))
+                else setTipoActividadId(e.target.value ? Number(e.target.value) : '')
+              }}
               required
               className="w-full cursor-pointer appearance-none rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50 hover:border-[#7c3aed]/50"
             >
@@ -124,6 +154,7 @@ export function ActivityForm() {
                   {tipo.codigo ? `${tipo.codigo} · ${tipo.nombre}` : tipo.nombre}
                 </option>
               ))}
+              {permisos.map((permiso) => <option key={`permiso:${permiso.id}`} value={`permiso:${permiso.id}`}>Permiso · {permiso.nombre}</option>)}
             </select>
             <ChevronDown
               size={17}

@@ -11,6 +11,7 @@ import { ProgresoServicio } from './servicio-progreso'
 import { ClienteSearch } from './cliente-search'
 import { OutsourcingActivityPicker } from './outsourcing-activity-picker'
 import { bloqueDeActividadOutsourcing, esAreaOutsourcing, esFacturableOutsourcing } from '@/lib/outsourcing-actividades'
+import { RegistrarPermisoAusencia, usePermisosAusencia } from './registrar-permiso-ausencia'
 
 /**
  * Registro de un bloque de trabajo ya terminado.
@@ -28,6 +29,7 @@ export function RegistroDiaForm() {
   const [horaInicio, setHoraInicio] = useState('')
   const [horaFin, setHoraFin] = useState('')
   const [tipoActividadId, setTipoActividadId] = useState<number | ''>('')
+  const [permisoId, setPermisoId] = useState<number | null>(null)
   const [clienteId, setClienteId] = useState<number | ''>('')
   const [servicioId, setServicioId] = useState<number | ''>('')
   const [descripcion, setDescripcion] = useState('')
@@ -37,6 +39,8 @@ export function RegistroDiaForm() {
   const { tiposDisponibles, servicios, cargandoServicios, sinAsignaciones, clientesVisibles } =
     useCatalogosActividad(clienteId)
   const esOutsourcing = esAreaOutsourcing(usuario?.area_nombre)
+  const permisos = usePermisosAusencia()
+  const permisoElegido = permisos.find((permiso) => permiso.id === permisoId)
   const bloqueOutsourcing = bloqueDeActividadOutsourcing(tiposDisponibles.find((tipo) => tipo.id === tipoActividadId) ?? { nombre: '' })
 
   useEffect(() => {
@@ -129,6 +133,23 @@ export function RegistroDiaForm() {
     setMensaje({ tipo: 'ok', texto: `Bloque registrado (${duracion ?? 'horas'}). Queda pendiente de aprobación.` })
   }
 
+  if (permisoElegido) return (
+    <div className="space-y-4">
+      <div className="max-w-xl">
+        <label className="mb-1.5 block text-sm font-medium text-foreground">Tipo de actividad</label>
+        <select value={`permiso:${permisoElegido.id}`} onChange={(e) => {
+          if (e.target.value.startsWith('permiso:')) setPermisoId(Number(e.target.value.slice(8)))
+          else { setPermisoId(null); setTipoActividadId(e.target.value ? Number(e.target.value) : '') }
+        }} className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground">
+          <option value="">Selecciona un tipo...</option>
+          {tiposDisponibles.map((tipo) => <option key={tipo.id} value={tipo.id}>{tipo.codigo ? `${tipo.codigo} · ${tipo.nombre}` : tipo.nombre}</option>)}
+          {permisos.map((permiso) => <option key={`permiso:${permiso.id}`} value={`permiso:${permiso.id}`}>Permiso · {permiso.nombre}</option>)}
+        </select>
+      </div>
+      <RegistrarPermisoAusencia key={permisoElegido.id} permiso={permisoElegido} fecha={fecha} inicio={horaInicio} fin={horaFin} onFecha={setFecha} onInicio={setHoraInicio} onFin={setHoraFin} />
+    </div>
+  )
+
   return (
     <form onSubmit={manejarEnvio} className="space-y-4">
       {esOutsourcing && <OutsourcingActivityPicker tipos={tiposDisponibles} valor={tipoActividadId} onChange={setTipoActividadId} />}
@@ -187,7 +208,10 @@ export function RegistroDiaForm() {
           <div className="relative">
             <select
               value={tipoActividadId}
-              onChange={(e) => setTipoActividadId(e.target.value ? Number(e.target.value) : '')}
+              onChange={(e) => {
+                if (e.target.value.startsWith('permiso:')) setPermisoId(Number(e.target.value.slice(8)))
+                else setTipoActividadId(e.target.value ? Number(e.target.value) : '')
+              }}
               required
               className="w-full cursor-pointer appearance-none rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50 hover:border-[#7c3aed]/50"
             >
@@ -197,6 +221,7 @@ export function RegistroDiaForm() {
                   {tipo.codigo ? `${tipo.codigo} · ${tipo.nombre}` : tipo.nombre}
                 </option>
               ))}
+              {permisos.map((permiso) => <option key={`permiso:${permiso.id}`} value={`permiso:${permiso.id}`}>Permiso · {permiso.nombre}</option>)}
             </select>
             <ChevronDown
               size={17}

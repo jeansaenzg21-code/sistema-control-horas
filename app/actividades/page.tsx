@@ -8,7 +8,6 @@ import { MainLayout } from '@/components/main-layout'
 import { ActivityCard } from '@/components/activity-card'
 import { ActivityForm } from '@/components/activity-form'
 import { RegistroDiaForm } from '@/components/registro-dia-form'
-import { RegistrarPermisoAusencia } from '@/components/registrar-permiso-ausencia'
 import { MisRegistros } from '@/components/mis-registros'
 import { CronogramaActividades } from '@/components/cronograma-actividades'
 import { MisObservaciones, useMisObservaciones } from '@/components/mis-observaciones'
@@ -356,7 +355,6 @@ export default function Actividades() {
                 <RegistroDiaForm />
               </section>
             )}
-            <RegistrarPermisoAusencia />
           </>
         ) : pestana === 'registros' ? (
           <MisRegistros />
