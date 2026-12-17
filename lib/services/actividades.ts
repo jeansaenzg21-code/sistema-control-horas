@@ -327,6 +327,20 @@ if (subrama) {
         }
       }
 
+      if (await columnaExiste('registros_permiso_ausencia', 'id')) {
+        const inicioBloque = inicioCliente ?? new Date()
+        const finBloque = finCliente ?? inicioBloque
+        const [permisosSolapados] = await conexion.query<RowDataPacket[]>(
+          `SELECT id FROM registros_permiso_ausencia
+           WHERE usuario_id = ? AND inicio ${esBloqueCerrado ? '<' : '<='} ? AND fin > ? LIMIT 1`,
+          [usuarioObjetivoId, finBloque, inicioBloque],
+        )
+        if (permisosSolapados.length) {
+          await conexion.rollback()
+          return NextResponse.json({ error: 'El horario se cruza con un permiso de ausencia registrado.' }, { status: 409 })
+        }
+      }
+
       // Aplica a cronómetro y a registros cerrados. Se comprueba después de la
       // idempotencia para que un reintento móvil no cree otro registro ni falle.
       if (esHorarioRefrigerio()) {

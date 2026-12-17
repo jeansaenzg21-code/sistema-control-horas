@@ -16,6 +16,7 @@ import { validarMarcaTiempoCliente } from '@/lib/operaciones-moviles'
 import { cruzaRefrigerio } from '@/lib/refrigerio'
 import { notifyActivityChange } from '@/lib/events'
 import { esAreaOutsourcing, bloqueDeActividadOutsourcing, esFacturableOutsourcing } from '@/lib/outsourcing-actividades'
+import { columnaExiste } from '@/lib/esquema'
 
 const OBSERVACION_MAX = 2000
 
@@ -46,6 +47,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     conexion = await pool.getConnection()
     await conexion.beginTransaction()
+    await conexion.query('SELECT id FROM usuarios WHERE id = ? FOR UPDATE', [user.id])
     const [rows] = await conexion.query<RowDataPacket[]>(
       `SELECT a.usuario_id, a.estado, a.inicio, a.fin, ar.nombre AS area_nombre,
               (SELECT COUNT(*) FROM pausas p WHERE p.actividad_id = a.id) AS pausas
@@ -59,6 +61,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!actividad.fin) return NextResponse.json({ error: 'El registro no está finalizado.' }, { status: 409 })
     if (Number(actividad.pausas) > 0 && (new Date(actividad.inicio).getTime() !== inicio.fecha.getTime() || new Date(actividad.fin).getTime() !== fin.fecha.getTime())) {
       return NextResponse.json({ error: 'Este registro contiene pausas; sus horas no se pueden cambiar sin alterar la duración real.' }, { status: 409 })
+    }
+    if (await columnaExiste('registros_permiso_ausencia', 'id')) {
+      const [cruces] = await conexion.query<RowDataPacket[]>(
+        `SELECT id FROM registros_permiso_ausencia WHERE usuario_id = ? AND inicio < ? AND fin > ? LIMIT 1`,
+        [user.id, fin.fecha, inicio.fecha],
+      )
+      if (cruces.length) return NextResponse.json({ error: 'El horario se cruza con un permiso de ausencia registrado.' }, { status: 409 })
     }
     const [tipos] = await conexion.query<RowDataPacket[]>(
       `SELECT ta.nombre FROM tipos_actividad ta JOIN usuarios u ON u.id = ?

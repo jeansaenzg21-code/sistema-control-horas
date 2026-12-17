@@ -5,6 +5,7 @@ import { esAdmin } from '@/lib/excepciones'
 import { esJefeDeArea, esSocio } from '@/lib/permisos'
 import { diasEnMes, formatoFecha } from '@/lib/fechas'
 import { datosFaltantesActividad, evaluarRegistrosDia, textoDatosFaltantes } from '@/lib/cumplimiento'
+import { tablaExiste } from '@/lib/esquema'
 import type {
   CumplimientoReporte,
   DiaCumplimiento,
@@ -50,10 +51,12 @@ function estadoEtiqueta(stato: EstadoDia): string {
   return mapa[stato]
 }
 
-function calcularEstado(exigibles: number, cobertura: number, incompletos: number, semanasPendientes: number, reportados: number): EstadoCumplimiento {
+function calcularEstado(exigibles: number, cobertura: number, incompletos: number, semanasPendientes: number): EstadoCumplimiento {
   if (exigibles === 0) return 'CUMPLE'
   if (cobertura >= 100 && incompletos === 0 && semanasPendientes === 0) return 'CUMPLE'
-  if (reportados > 0) return 'CUMPLE_PARCIAL'
+  if (cobertura >= 100) return 'CON_OBSERVACIONES'
+  if (cobertura >= 80) return 'CUMPLE_MAYORIA'
+  if (cobertura >= 50) return 'EN_PROGRESO'
   return 'NO_CUMPLE'
 }
 
@@ -276,6 +279,22 @@ export async function GET(request: Request) {
       registrosPorUsuarioYFecha.get(clave)!.push(r)
     }
 
+    const minutosPermisoPorDia = new Map<string, number>()
+    if (await tablaExiste('registros_permiso_ausencia')) {
+      const [permisos] = await pool.query(
+        `SELECT r.usuario_id, DATE_FORMAT(r.inicio, '%Y-%m-%d') AS fecha,
+                SUM(TIMESTAMPDIFF(MINUTE, r.inicio, r.fin)) AS minutos
+         FROM registros_permiso_ausencia r JOIN usuarios u ON u.id = r.usuario_id
+         JOIN areas ar ON ar.id = u.area_id
+         WHERE DATE(r.inicio) BETWEEN ? AND ? ${global ? '' : 'AND ar.empresa_id = ?'}
+         GROUP BY r.usuario_id, DATE(r.inicio)`,
+        global ? [desde, hasta] : [desde, hasta, context.activa.id],
+      )
+      for (const fila of permisos as Array<{ usuario_id: number; fecha: string; minutos: number }>) {
+        minutosPermisoPorDia.set(`${fila.usuario_id}|${fila.fecha}`, Number(fila.minutos))
+      }
+    }
+
     // ---- 5. Computo por colaborador ----
     const colaboradores: CumplimientoReporte['colaboradores'] = []
     const pendientes: CumplimientoReporte['pendientes'] = []
@@ -305,8 +324,9 @@ export async function GET(request: Request) {
         } else {
           const regsDia = registrosPorUsuarioYFecha.get(`${colab.id}|${d.fecha}`) ?? []
           const evaluacion = evaluarRegistrosDia(regsDia)
-          tieneHoras = evaluacion.reportado
-          if (evaluacion.incompleto) stato = 'incompleto'
+          const minutosPermiso = minutosPermisoPorDia.get(`${colab.id}|${d.fecha}`) ?? 0
+          tieneHoras = evaluacion.reportado || minutosPermiso >= 540
+          if (evaluacion.incompleto || (!evaluacion.reportado && minutosPermiso > 0 && minutosPermiso < 540)) stato = 'incompleto'
           else if (tieneHoras) stato = 'reportado'
           else stato = 'pendiente'
         }
@@ -360,6 +380,9 @@ export async function GET(request: Request) {
           })
         }
       }
+      if (clienteId == null) {
+        for (const d of dias) horasTotales += (minutosPermisoPorDia.get(`${colab.id}|${d.fecha}`) ?? 0) / 60
+      }
 
       // Semanas reportadas
       let semanasExigidas = 0
@@ -373,7 +396,7 @@ export async function GET(request: Request) {
       const semanasPendientes = semanasExigidas - semanasReportadas
 
       const cobertura = exigibles === 0 ? 100 : redondear1((reportados / exigibles) * 100)
-      const estado = calcularEstado(exigibles, cobertura, incompletosRegistros + incompletosDias, semanasPendientes, reportados)
+      const estado = calcularEstado(exigibles, cobertura, incompletosRegistros + incompletosDias, semanasPendientes)
       const observacion = construirObservacion(registrosDelUsuario.length, reportados, pendientesDias, incompletosRegistros, semanasPendientes)
 
       colaboradores.push({
@@ -411,8 +434,8 @@ export async function GET(request: Request) {
       diasExigibles += c.exigibles
       diasReportados += c.reportados
       if (c.estado === 'CUMPLE') cumplen++
-      else if (c.estado === 'CUMPLE_PARCIAL') cumplenParcial++
-      else noCumplen++
+      else if (c.estado === 'NO_CUMPLE') noCumplen++
+      else cumplenParcial++
     }
 
     const reporte: CumplimientoReporte = {

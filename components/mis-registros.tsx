@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth-context'
 import { useCatalogosActividad } from '@/lib/use-catalogos-actividad'
 import { opcionesApi } from '@/lib/api-cliente'
 import { veTodaLaEmpresa } from '@/lib/permisos'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 const POR_PAGINA = 40
 
@@ -272,6 +273,7 @@ export function MisRegistros() {
           )}
         </div>
       )}
+      <PermisosDelMes mes={mes} />
       {editando && (
         <EditarRegistro registro={editando} onCerrar={() => setEditando(null)} onGuardado={async () => {
           setEditando(null)
@@ -280,6 +282,34 @@ export function MisRegistros() {
       )}
     </div>
   )
+}
+
+function PermisosDelMes({ mes }: { mes: string }) {
+  const queryClient = useQueryClient()
+  const [error, setError] = useState('')
+  const { data = [], refetch } = useQuery({
+    queryKey: ['mis-permisos-registrados', mes],
+    queryFn: async () => {
+      const [anio, numeroMes] = mes.split('-').map(Number)
+      const ultimoDia = new Date(anio, numeroMes, 0).getDate()
+      const res = await fetch(`/api/permisos-ausencia/registros?desde=${mes}-01&hasta=${mes}-${String(ultimoDia).padStart(2, '0')}`, opcionesApi())
+      return res.ok ? await res.json() as Array<{ id: number; nombre: string; inicio: string; fin: string; duracion_segundos: number }> : []
+    },
+  })
+  if (!data.length) return null
+  const eliminar = async (id: number) => {
+    setError('')
+    const res = await fetch(`/api/permisos-ausencia/registros?id=${id}`, opcionesApi({ method: 'DELETE' }))
+    if (!res.ok) { setError((await res.json()).error || 'No se pudo eliminar.'); return }
+    await refetch()
+    await queryClient.invalidateQueries({ queryKey: ['cronograma-permisos'] })
+    await queryClient.invalidateQueries({ queryKey: ['cronograma-permisos-hoy'] })
+  }
+  return <section className="rounded-xl border border-sky-500/25 bg-card p-4">
+    <h3 className="font-semibold">Permisos de ausencia registrados</h3>
+    {data.map((p) => <div key={p.id} className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm"><div><strong>{p.nombre}</strong><p className="text-xs text-muted-foreground">{new Date(p.inicio).toLocaleDateString('es-PE')} · {formatHora(p.inicio)}–{formatHora(p.fin)} · {Math.round(p.duracion_segundos / 60)} min justificados</p></div><button type="button" onClick={() => void eliminar(p.id)} className="rounded-lg border border-border px-2 py-1 text-xs">Eliminar</button></div>)}
+    {error && <p role="alert" className="mt-2 text-xs text-red-400">{error}</p>}
+  </section>
 }
 
 function EditarRegistro({ registro, onCerrar, onGuardado }: { registro: Actividad; onCerrar: () => void; onGuardado: () => Promise<void> }) {

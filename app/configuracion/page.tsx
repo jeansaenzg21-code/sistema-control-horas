@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type ComponentType } from 'react'
-import { Building2, Eye, ListChecks, ShieldCheck, User, UserRound, Users } from 'lucide-react'
+import { Building2, CalendarOff, Eye, ListChecks, ShieldCheck, User, UserRound, Users } from 'lucide-react'
 import { MainLayout } from '@/components/main-layout'
 import { SettingsActividades } from '@/components/settings-actividades'
 import { SettingsCompanies } from '@/components/settings-companies'
@@ -11,6 +11,7 @@ import { SettingsJefes } from '@/components/settings-jefes'
 import { SettingsDirectorio } from '@/components/settings-directorio'
 import { SettingsUsuariosArea } from '@/components/settings-usuarios-area'
 import { SettingsProfile } from '@/components/settings-profile'
+import { SettingsPermisosAusencia } from '@/components/settings-permisos-ausencia'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { useAuth } from '@/lib/auth-context'
 import styles from './configuracion.module.css'
@@ -28,6 +29,7 @@ const globales: Seccion[] = [
 ]
 const perfil: Seccion = { id: 'perfil', etiqueta: 'Mi perfil', Icono: User, Contenido: SettingsProfile }
 const equipo: Seccion = { id: 'mi_area', etiqueta: 'Usuarios de mi área', Icono: Users, Contenido: SettingsUsuariosArea }
+const permisos: Seccion = { id: 'permisos', etiqueta: 'Permisos de ausencia', Icono: CalendarOff, Contenido: SettingsPermisosAusencia }
 
 export default function Configuracion() {
   const { usuario, cargando } = useAuth()
@@ -37,7 +39,7 @@ export default function Configuracion() {
   const esSocio = usuario?.rol === 'socio'
   const secciones = esAdmin ? [perfil, ...empresa, ...globales]
     : esSocio ? [perfil, ...empresa.map((seccion) => seccion.id === 'empresa' ? { ...seccion, Contenido: SettingsCompany } : seccion)]
-      : esJefeArea ? [equipo, perfil] : [perfil]
+      : esJefeArea ? [equipo, permisos, perfil] : [perfil]
   const actual = secciones.find(({ id }) => id === pestana) ?? secciones[0]
   const Contenido = actual.Contenido
   const subtitulo = esAdmin ? 'Administra las divisiones, la empresa y los usuarios'

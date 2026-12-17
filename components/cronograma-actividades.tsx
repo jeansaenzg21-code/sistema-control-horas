@@ -11,6 +11,9 @@ import { esFacturable, esNoFacturable, fechaLocalISO } from '@/lib/utils'
 import { StatusBadge } from './status-badge'
 import styles from './cronograma-actividades.module.css'
 
+type PermisoRegistrado = { id: number; nombre: string; inicio: string; fin: string; duracion_segundos: number }
+type Evento = Actividad & { permiso_ausencia?: boolean }
+
 type Vista = 'semana' | 'dia' | 'lista'
 const PERU = 'America/Lima'
 const JORNADA_OBJETIVO_SEGUNDOS = 9 * 60 * 60
@@ -39,11 +42,11 @@ function horas(segundos: number) {
   const h = Math.floor(minutos / 60)
   return [h ? h + ' h' : '', minutos % 60 ? minutos % 60 + ' min' : ''].filter(Boolean).join(' ') || '0 min'
 }
-function titulo(registro: Actividad) { return registro.tipo_actividad_nombre || registro.descripcion || 'Registro de horas' }
+function titulo(registro: Evento) { return registro.permiso_ausencia ? `Permiso · ${registro.tipo_actividad_nombre}` : registro.tipo_actividad_nombre || registro.descripcion || 'Registro de horas' }
 function tramo(registro: Actividad) {
   return horaLocal.format(new Date(registro.inicio)) + ' – ' + (registro.fin ? horaLocal.format(new Date(registro.fin)) : 'En curso')
 }
-function distribuir(registros: Actividad[]) {
+function distribuir(registros: Evento[]) {
   const finales: number[] = []
   const bloques = registros.map((registro) => {
     const inicio = minutosDe(registro.inicio)
@@ -96,10 +99,40 @@ export function CronogramaActividades() {
     },
   })
 
+  const { data: permisosRegistrados = [] } = useQuery({
+    queryKey: ['cronograma-permisos', usuario?.id, lunes],
+    enabled: Boolean(usuario),
+    staleTime: 10_000,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ desde: lunes, hasta: domingo })
+      const res = await fetch(`/api/permisos-ausencia/registros?${params}`, opcionesApi({ signal }))
+      if (!res.ok) return [] as PermisoRegistrado[]
+      return await res.json() as PermisoRegistrado[]
+    },
+  })
+  const { data: permisosHoyFueraDeSemana = [] } = useQuery({
+    queryKey: ['cronograma-permisos-hoy', usuario?.id, hoy],
+    enabled: Boolean(usuario && lunes !== lunesDe(hoy)),
+    staleTime: 10_000,
+    queryFn: async ({ signal }) => {
+      const params = new URLSearchParams({ desde: hoy, hasta: hoy })
+      const res = await fetch(`/api/permisos-ausencia/registros?${params}`, opcionesApi({ signal }))
+      return res.ok ? await res.json() as PermisoRegistrado[] : [] as PermisoRegistrado[]
+    },
+  })
+
   const registros = data ?? []
+  const eventos: Evento[] = [...registros, ...permisosRegistrados.map((p): Evento => ({
+    id: -p.id, usuario_id: usuario?.id ?? 0, cliente_id: null, tipo_actividad_id: 0,
+    tipo_actividad_nombre: p.nombre, descripcion: null, facturable: null,
+    inicio: p.inicio, fin: p.fin, duracion_segundos: p.duracion_segundos,
+    pausa_acumulada_segundos: 0, estado: 'APROBADA', revisado_por: null,
+    revisado_en: null, observacion_revision: null, created_at: p.inicio,
+    permiso_ausencia: true,
+  }))].sort((a, b) => a.inicio.localeCompare(b.inicio))
   const porDia = Array.from({ length: 7 }, (_, indice) => {
     const fechaDia = sumarDias(lunes, indice)
-    return { fechaDia, registros: registros.filter((registro) => hoyLima.format(new Date(registro.inicio)) === fechaDia) }
+    return { fechaDia, registros: eventos.filter((registro) => hoyLima.format(new Date(registro.inicio)) === fechaDia) }
   })
   const columnas = porDia.filter(({ fechaDia, registros: filas }, indice) =>
     vista === 'dia' ? fechaDia === dia : indice < 5 || filas.length > 0 || fechaDia === dia,
@@ -109,13 +142,16 @@ export function CronogramaActividades() {
   const primeraHora = Math.floor(Math.min(480, ...bloques.map((bloque) => bloque.inicio)) / 60)
   const minutoFinal = Math.ceil(Math.max(1140, ...bloques.map((bloque) => bloque.fin)) / 60) * 60
   const horasVisibles = minutoFinal / 60 - primeraHora
-  const total = registros.reduce((suma, registro) => suma + segundosReporte(registro), 0)
+  const totalActividades = registros.reduce((suma, registro) => suma + segundosReporte(registro), 0)
+  const totalPermisos = permisosRegistrados.reduce((suma, permiso) => suma + Number(permiso.duracion_segundos), 0)
+  const total = totalActividades + totalPermisos
   const facturables = registros.filter((registro) => esFacturable(registro.facturable)).reduce((suma, registro) => suma + segundosReporte(registro), 0)
   const noFacturables = registros.filter((registro) => esNoFacturable(registro.facturable)).reduce((suma, registro) => suma + segundosReporte(registro), 0)
-  const porDefinir = Math.max(0, total - facturables - noFacturables)
+  const porDefinir = Math.max(0, totalActividades - facturables - noFacturables)
   const pendientes = registros.filter((registro) => registro.estado === 'PENDIENTE_APROBACION')
   const registrosHoy = lunes === lunesDe(hoy) ? registros.filter((registro) => hoyLima.format(new Date(registro.inicio)) === hoy) : registrosHoyFueraDeSemana ?? []
   const segundosHoy = registrosHoy.reduce((suma, registro) => suma + segundosReporte(registro), 0)
+    + (lunes === lunesDe(hoy) ? permisosRegistrados : permisosHoyFueraDeSemana).filter((p) => hoyLima.format(new Date(p.inicio)) === hoy).reduce((suma, p) => suma + Number(p.duracion_segundos), 0)
   const faltanteSegundos = Math.max(0, JORNADA_OBJETIVO_SEGUNDOS - segundosHoy)
   const progresoHoy = Math.min(100, Math.round(segundosHoy / JORNADA_OBJETIVO_SEGUNDOS * 100))
   const porcentaje = (valor: number) => total ? Math.round(valor / total * 100) : 0
@@ -140,10 +176,10 @@ export function CronogramaActividades() {
         {isError && !data ? <p role="alert" className={styles.message}>No se pudo cargar el cronograma. <button type="button" onClick={() => void refetch()}>Reintentar</button></p>
           : !data ? <p role="status" className={styles.message}>Cargando actividades…</p>
             : <section className={styles.panel} aria-label="Actividades del período">
-              {!registros.length && <p className={styles.message + (vista === 'lista' ? '' : ' ' + styles.emptyCalendar)}>No hay actividades registradas esta semana.</p>}
+              {!eventos.length && <p className={styles.message + (vista === 'lista' ? '' : ' ' + styles.emptyCalendar)}>No hay actividades ni permisos registrados esta semana.</p>}
               {vista === 'lista' ? <div className={styles.list}>
                 {porDia.filter(({ registros: filas }) => filas.length > 0).map(({ fechaDia, registros: filas }) =>
-                  <section key={fechaDia}><h3>{diaCorto.format(fecha(fechaDia))}</h3>{filas.map((registro) => <button type="button" key={registro.id} onClick={() => setDetalle(registro)}><span><strong>{titulo(registro)}</strong><small>{registro.cliente_nombre || 'Sin cliente'} · {tramo(registro)}</small></span><StatusBadge estado={registro.estado} /></button>)}</section>,
+                  <section key={fechaDia}><h3>{diaCorto.format(fecha(fechaDia))}</h3>{filas.map((registro) => <button type="button" key={registro.id} onClick={() => setDetalle(registro)}><span><strong>{titulo(registro)}</strong><small>{registro.permiso_ausencia ? 'Ausencia justificada' : registro.cliente_nombre || 'Sin cliente'} · {tramo(registro)}</small></span>{registro.permiso_ausencia ? <small>Permiso</small> : <StatusBadge estado={registro.estado} />}</button>)}</section>,
                 )}
               </div> : <div className={styles.scroll}>
                 <div className={styles.calendar} data-week={vista === 'semana'} style={{ '--day-width': vista === 'dia' ? '0px' : undefined, gridTemplateColumns: 'var(--axis-width, 53px) repeat(' + agenda.length + ', minmax(var(--day-width, 120px), 1fr))' } as CSSProperties}>
@@ -153,39 +189,39 @@ export function CronogramaActividades() {
                     {Array.from({ length: horasVisibles + 1 }, (_, indice) => <span key={indice}>{etiquetaHora((primeraHora + indice) * 60)}</span>)}
                   </div>
                   {agenda.map(({ fechaDia, bloques: eventos, carriles }) => <div key={fechaDia} className={styles.track} data-today={fechaDia === hoy}>
-                    {eventos.map(({ registro, inicio, fin, carril }) => <button key={registro.id} type="button" className={styles.event} data-status={registro.estado} aria-label={titulo(registro) + ', ' + tramo(registro)} title={titulo(registro) + ' · ' + tramo(registro)} onClick={() => setDetalle(registro)} style={{
+                    {eventos.map(({ registro, inicio, fin, carril }) => <button key={registro.id} type="button" className={styles.event} data-status={registro.permiso_ausencia ? 'PERMISO' : registro.estado} aria-label={titulo(registro) + ', ' + tramo(registro)} title={titulo(registro) + ' · ' + tramo(registro)} onClick={() => setDetalle(registro)} style={{
                       top: 'calc(var(--hour) * ' + (inicio / 60 - primeraHora) + ')',
                       height: 'calc(var(--hour) * ' + ((fin - inicio) / 60) + ' - 2px)',
                       left: 'calc(' + (carril / carriles * 100) + '% + 3px)',
                       width: 'calc(' + (100 / carriles) + '% - 6px)',
-                    }}><strong>{titulo(registro)}</strong><small>{registro.cliente_nombre || 'Sin cliente'}</small><small>{tramo(registro)}</small></button>)}
+                    }}><strong>{titulo(registro)}</strong><small>{registro.permiso_ausencia ? 'Ausencia justificada' : registro.cliente_nombre || 'Sin cliente'}</small><small>{tramo(registro)}</small></button>)}
                   </div>)}
                 </div>
               </div>}
               <footer className={styles.legend}>
-                <span data-status="APROBADA">Aprobada</span><span data-status="PENDIENTE_APROBACION">Pendiente</span><span data-status="CORRECCION_SOLICITADA">En corrección</span><span data-status="RECHAZADA">Rechazada</span>
-                <strong>Total semanal · {horas(total)}</strong>
+                <span data-status="APROBADA">Aprobada</span><span data-status="PENDIENTE_APROBACION">Pendiente</span><span data-status="CORRECCION_SOLICITADA">En corrección</span><span data-status="RECHAZADA">Rechazada</span><span data-status="PERMISO">Permiso</span>
+                <strong>Jornada cubierta · {horas(total)}</strong>
               </footer>
             </section>}
       </div>
       <aside className={styles.aside} aria-label="Resumen del cronograma">
         {detalle && <section className={styles.panel + ' ' + styles.wideMobile}>
           <h3><CalendarDays size={17} />Detalle de actividad <button type="button" onClick={() => setDetalle(null)} aria-label="Cerrar detalle"><X size={17} /></button></h3>
-          <div className={styles.detail}><strong>{titulo(detalle)}</strong><StatusBadge estado={detalle.estado} /><p>{detalle.cliente_nombre || 'Sin cliente'} · {tramo(detalle)}</p>{detalle.descripcion && detalle.descripcion !== titulo(detalle) && <p>{detalle.descripcion}</p>}</div>
+          <div className={styles.detail}><strong>{titulo(detalle)}</strong>{(detalle as Evento).permiso_ausencia ? <span>Permiso justificado</span> : <StatusBadge estado={detalle.estado} />}<p>{(detalle as Evento).permiso_ausencia ? 'Ausencia justificada' : detalle.cliente_nombre || 'Sin cliente'} · {tramo(detalle)}</p>{detalle.descripcion && detalle.descripcion !== titulo(detalle) && <p>{detalle.descripcion}</p>}</div>
         </section>}
         <section className={styles.jornada + ' ' + styles.panel}>
           <div className={styles.asideHeading}><span className={styles.asideIcon}><BriefcaseBusiness size={18} /></span><div><h3>Mi jornada laboral</h3><p>Progreso de hoy · {diaCorto.format(fecha(hoy))}</p></div><span className={styles.jornadaMeta}>Jornada: 9 h</span></div>
-          <div className={styles.jornadaBody}><div className={styles.jornadaRing} style={{ background: `conic-gradient(#a855f7 ${progresoHoy}%, #3b304a 0)` }}><div><strong>{horas(segundosHoy)}</strong><small>de 9 h</small></div></div><dl><div><dt><Clock3 size={15} />Registradas</dt><dd>{horas(segundosHoy)}</dd></div><div><dt><Hourglass size={15} />Por registrar</dt><dd>{horas(faltanteSegundos)}</dd></div><div><dt><List size={15} />Progreso</dt><dd className={styles.positive}>{progresoHoy}%</dd></div></dl></div>
+          <div className={styles.jornadaBody}><div className={styles.jornadaRing} style={{ background: `conic-gradient(#a855f7 ${progresoHoy}%, #3b304a 0)` }}><div><strong>{horas(segundosHoy)}</strong><small>de 9 h</small></div></div><dl><div><dt><Clock3 size={15} />Cubiertas</dt><dd>{horas(segundosHoy)}</dd></div><div><dt><Hourglass size={15} />Por registrar</dt><dd>{horas(faltanteSegundos)}</dd></div><div><dt><List size={15} />Progreso</dt><dd className={styles.positive}>{progresoHoy}%</dd></div></dl></div>
           <p className={styles.jornadaNote}><Target size={16} />{faltanteSegundos ? <>Te faltan <strong>{horas(faltanteSegundos)}</strong> para completar tu jornada.</> : 'Completaste tu jornada de hoy.'}</p>
         </section>
         <section className={styles.panel + ' ' + styles.wideMobile}>
           <h3><BarChart3 size={18} />Resumen de la semana</h3>
           <div className={styles.metrics}>
             {[
-              { etiqueta: 'Registradas', valor: total, Icono: CalendarRange },
+              { etiqueta: 'Jornada cubierta', valor: total, Icono: CalendarRange },
               { etiqueta: 'Facturables', valor: facturables, Icono: FileText },
               { etiqueta: 'No facturables', valor: noFacturables, Icono: Layers3 },
-              { etiqueta: 'Por definir', valor: porDefinir, Icono: Ban },
+              { etiqueta: 'Permisos', valor: totalPermisos, Icono: Ban },
             ].map(({ etiqueta, valor, Icono }) =>
               <div key={etiqueta}><Icono size={16} /><span><strong>{data ? horas(valor) : '—'}</strong><small>{etiqueta}</small></span></div>,
             )}
@@ -195,19 +231,21 @@ export function CronogramaActividades() {
           <section className={styles.panel}>
             <h3><Layers3 size={18} />Distribución de horas</h3>
             <div className={styles.distribution}>
-              <div className={styles.ring} style={{ background: total ? 'conic-gradient(#b02cf2 0 ' + porcentaje(facturables) + '%, #22a9f2 0 ' + porcentaje(facturables + noFacturables) + '%, #f5bb35 0)' : '#514b60' }}><strong>{horas(total)}<small>totales</small></strong></div>
+              <div className={styles.ring} style={{ background: total ? 'conic-gradient(#b02cf2 0 ' + porcentaje(facturables) + '%, #22a9f2 0 ' + porcentaje(facturables + noFacturables) + '%, #f5bb35 0 ' + porcentaje(totalActividades) + '%, #38bdf8 0)' : '#514b60' }}><strong>{horas(total)}<small>cubiertas</small></strong></div>
               <ul className={styles.distributionBreakdown}>
                 {[
                   { etiqueta: 'Facturables', valor: facturables, tono: 'facturable' },
                   { etiqueta: 'No facturables', valor: noFacturables, tono: 'no-facturable' },
-                  { etiqueta: 'Por definir', valor: porDefinir, tono: 'por-definir' },
-                ].map(({ etiqueta, valor, tono }) => <li key={tono} className={styles.distributionRow} data-tone={tono}>
+                  { etiqueta: 'Sin clasificar', valor: porDefinir, tono: 'por-definir' },
+                  { etiqueta: 'Permisos justificados', valor: totalPermisos, tono: 'permiso' },
+                ].filter(({ tono, valor }) => (tono !== 'por-definir' && tono !== 'permiso') || valor > 0).map(({ etiqueta, valor, tono }) => <li key={tono} className={styles.distributionRow} data-tone={tono}>
                   <span className={styles.distributionLabel}>{etiqueta}</span>
                   <strong>{horas(valor)}</strong>
                   <span className={styles.distributionPercent}>({porcentaje(valor)}%)</span>
                 </li>)}
               </ul>
             </div>
+            <p className="px-5 pb-4 text-xs text-muted-foreground">Por registrar hoy: <strong>{horas(faltanteSegundos)}</strong>. «Sin clasificar» solo incluye horas ya registradas sin facturabilidad definida.</p>
           </section>
           <section className={styles.panel}>
             <h3><TriangleAlert size={18} />Pendientes de aprobación ({pendientes.length})</h3>

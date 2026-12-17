@@ -14,14 +14,23 @@ interface Props {
 
 const CLASE_BADGE_ESTADO: Record<ColaboradorCumplimiento['estado'], string> = {
   CUMPLE: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
-  CUMPLE_PARCIAL: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
+  CUMPLE_MAYORIA: 'border-sky-500/30 bg-sky-500/10 text-sky-400',
+  EN_PROGRESO: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
+  CON_OBSERVACIONES: 'border-violet-500/30 bg-violet-500/10 text-violet-300',
   NO_CUMPLE: 'border-rose-500/30 bg-rose-500/10 text-rose-400',
 }
 
 const ETIQUETA_ESTADO: Record<ColaboradorCumplimiento['estado'], string> = {
   CUMPLE: 'CUMPLE',
-  CUMPLE_PARCIAL: 'CUMPLE PARCIAL',
+  CUMPLE_MAYORIA: 'MAYORÍA',
+  EN_PROGRESO: 'PARCIAL',
+  CON_OBSERVACIONES: 'REVISAR',
   NO_CUMPLE: 'NO CUMPLE',
+}
+
+const COLOR_COBERTURA: Record<ColaboradorCumplimiento['estado'], string> = {
+  CUMPLE: '#34d399', CUMPLE_MAYORIA: '#38bdf8', EN_PROGRESO: '#fbbf24',
+  CON_OBSERVACIONES: '#c4b5fd', NO_CUMPLE: '#fb7185',
 }
 
 function cantidadObservaciones(valor: CumplimientoObservacion[] | string | undefined): number {
@@ -53,6 +62,10 @@ export function ResumenColaboradores({
           {colaboradores.length} colaborador(es)
         </span>
       </div>
+
+      <p className="border-b border-border px-4 py-2 text-[11px] text-muted-foreground">
+        No cumple: &lt;50 % · Parcial: 50–79 % · Mayoría: 80–99 % · Cumple: 100 % sin observaciones.
+      </p>
 
       <div className={styles.tableScroll} role="region" aria-label="Situación por colaborador" tabIndex={0}>
         <table className={styles.table}>
@@ -103,7 +116,7 @@ export function ResumenColaboradores({
                       <div className={styles.coverage}>
                         <div
                           className={styles.coverageFill}
-                          style={{ width: `${Math.min(100, c.cobertura)}%` }}
+                          style={{ width: `${Math.min(100, c.cobertura)}%`, backgroundColor: COLOR_COBERTURA[c.estado] }}
                         />
                       </div>
                       <span className="text-[11px] font-semibold tabular-nums text-foreground">
@@ -115,7 +128,7 @@ export function ResumenColaboradores({
                     <span className={cn(
                       'inline-block max-w-full whitespace-normal rounded-full border px-2 py-0.5 text-center text-[10px] font-semibold leading-tight',
                       CLASE_BADGE_ESTADO[c.estado],
-                    )}>
+                    )} title={c.estado === 'CUMPLE_MAYORIA' ? 'Cumple en su mayoría' : c.estado === 'CON_OBSERVACIONES' ? 'Cobertura completa con registros por revisar' : ETIQUETA_ESTADO[c.estado]}>
                       {ETIQUETA_ESTADO[c.estado]}
                     </span>
                   </td>

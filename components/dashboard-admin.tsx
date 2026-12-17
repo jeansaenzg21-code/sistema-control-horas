@@ -66,7 +66,7 @@ function filtrarCumplimiento(raw: Cumplimiento | null, incluirTodas = false): Cu
       ...raw.resumen,
       colaboradores: colaboradores.length,
       cumplen: colaboradores.filter((fila) => fila.estado === 'CUMPLE').length,
-      cumplen_parcial: colaboradores.filter((fila) => fila.estado === 'CUMPLE_PARCIAL').length,
+      cumplen_parcial: colaboradores.filter((fila) => fila.estado !== 'CUMPLE' && fila.estado !== 'NO_CUMPLE').length,
       no_cumplen: colaboradores.filter((fila) => fila.estado === 'NO_CUMPLE').length,
       dias_exigibles: diasExigibles,
       dias_reportados: diasReportados,

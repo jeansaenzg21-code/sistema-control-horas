@@ -53,8 +53,15 @@ function nombreCompacto(nombre: string): string {
 
 const CLASE_BADGE_ESTADO: Record<CumplimientoReporte['colaboradores'][number]['estado'], string> = {
   CUMPLE: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
-  CUMPLE_PARCIAL: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
+  CUMPLE_MAYORIA: 'border-sky-500/30 bg-sky-500/10 text-sky-400',
+  EN_PROGRESO: 'border-amber-500/30 bg-amber-500/10 text-amber-400',
+  CON_OBSERVACIONES: 'border-violet-500/30 bg-violet-500/10 text-violet-300',
   NO_CUMPLE: 'border-rose-500/30 bg-rose-500/10 text-rose-400',
+}
+
+const ETIQUETA_BADGE_ESTADO: Record<CumplimientoReporte['colaboradores'][number]['estado'], string> = {
+  CUMPLE: 'CUMPLE', CUMPLE_MAYORIA: 'MAYORÍA', EN_PROGRESO: 'PARCIAL',
+  CON_OBSERVACIONES: 'REVISAR', NO_CUMPLE: 'NO CUMPLE',
 }
 
 export function MatrizCumplimiento({ datos }: Props) {
@@ -192,10 +199,10 @@ export function MatrizCumplimiento({ datos }: Props) {
                   </td>
                   <td className="w-[107px] border-b border-r border-border px-2 py-2 text-center align-middle">
                     <span
-                      title={c.estado}
+                      title={c.estado === 'CUMPLE_MAYORIA' ? 'Cumple en su mayoría' : c.estado.replaceAll('_', ' ').toLowerCase()}
                       className={`inline-block max-w-[78px] whitespace-normal rounded-full border px-1.5 py-0.5 text-center text-[10px] font-semibold leading-tight ${CLASE_BADGE_ESTADO[c.estado]}`}
                     >
-                      {c.estado === 'CUMPLE_PARCIAL' ? 'PARCIAL' : c.estado.replaceAll('_', ' ')}
+                      {ETIQUETA_BADGE_ESTADO[c.estado]}
                     </span>
                   </td>
                   <td className={styles.matrixSummary} title={[c.observacion, "E: exigibles · R: reportados · Inc: incompletos · P: pendientes"].filter(Boolean).join(" · ")}>

@@ -28,6 +28,7 @@
 .layout [data-status="PENDIENTE_APROBACION"] { --event: #dfa130; }
 .layout [data-status="CORRECCION_SOLICITADA"] { --event: #df6689; }
 .layout [data-status="RECHAZADA"] { --event: #a064d9; }
+.layout [data-status="PERMISO"] { --event: #38bdf8; }
 .legend { padding: 9px 12px; border-top: 1px solid var(--border); font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend span::before { content: ''; width: 8px; aspect-ratio: 1; border-radius: 50%; background: var(--event); }
@@ -51,6 +52,7 @@
 .distributionRow { --row-color: #b02cf2; display: flex; align-items: center; gap: 5px; min-width: 0; padding: 10px 0; }
 .distributionRow[data-tone="no-facturable"] { --row-color: #22a9f2; }
 .distributionRow[data-tone="por-definir"] { --row-color: #f5bb35; }
+.distributionRow[data-tone="permiso"] { --row-color: #38bdf8; }
 .distributionLabel { display: inline-flex; align-items: center; gap: 9px; min-width: 0; margin-right: auto; }
 .distributionLabel::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--row-color); }
 .distributionPercent { white-space: nowrap; color: var(--muted-foreground); }

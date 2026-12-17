@@ -27,7 +27,7 @@ export interface DiaCumplimiento {
   etiqueta: string
 }
 
-export type EstadoCumplimiento = 'CUMPLE' | 'CUMPLE_PARCIAL' | 'NO_CUMPLE'
+export type EstadoCumplimiento = 'CUMPLE' | 'CUMPLE_MAYORIA' | 'EN_PROGRESO' | 'CON_OBSERVACIONES' | 'NO_CUMPLE'
 
 export interface ColaboradorCumplimiento {
   id: number
