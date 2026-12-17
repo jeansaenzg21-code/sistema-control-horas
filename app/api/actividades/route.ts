@@ -298,7 +298,11 @@ export async function GET(request: Request) {
     cabeceras.set('X-Offset', String(offset))
     if (total !== null) cabeceras.set('X-Total', String(total))
 
-    return new NextResponse(JSON.stringify(rows), {
+    const actividades = (rows as RowDataPacket[]).map((actividad) => ({
+      ...actividad,
+      facturable: actividad.facturable == null ? null : Boolean(actividad.facturable),
+    }))
+    return new NextResponse(JSON.stringify(actividades), {
       status: 200,
       headers: { ...Object.fromEntries(cabeceras), 'Content-Type': 'application/json' },
     })

@@ -319,7 +319,7 @@ function EditarRegistro({ registro, onCerrar, onGuardado }: { registro: Activida
   const [fecha, setFecha] = useState(fechaLocalISO(registro.inicio))
   const [inicio, setInicio] = useState(formatHora(registro.inicio))
   const [fin, setFin] = useState(registro.fin ? formatHora(registro.fin) : '')
-  const [facturable, setFacturable] = useState(registro.facturable)
+  const [facturable, setFacturable] = useState<boolean | null>(registro.facturable == null ? null : Boolean(registro.facturable))
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState('')
   const outsourcing = (registro.area_nombre ?? '').toLocaleLowerCase().trim() === 'outsourcing'
