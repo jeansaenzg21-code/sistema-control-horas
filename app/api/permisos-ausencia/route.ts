@@ -4,12 +4,6 @@ import pool from '@/lib/db'
 import { getUserFromRequest } from '@/lib/auth'
 import { esAdministrador, esJefeDeArea } from '@/lib/permisos'
 
-function fechaValida(valor: unknown): valor is string {
-  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return false
-  const fecha = new Date(`${valor}T00:00:00Z`)
-  return !Number.isNaN(fecha.getTime()) && fecha.toISOString().slice(0, 10) === valor
-}
-
 export async function GET(request: Request) {
   const user = await getUserFromRequest(request)
   if (!user) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 })
@@ -35,9 +29,8 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null
   const usuarioId = Number(body?.usuario_id)
   const nombre = typeof body?.nombre === 'string' ? body.nombre.trim() : ''
-  const minutos = Number(body?.minutos_diarios)
-  if (!Number.isInteger(usuarioId) || usuarioId <= 0 || !nombre || nombre.length > 120 || !fechaValida(body?.fecha_inicio) || !fechaValida(body?.fecha_fin) || body.fecha_fin < body.fecha_inicio || !Number.isInteger(minutos) || minutos < 1 || minutos > 540) {
-    return NextResponse.json({ error: 'Indica persona, nombre, vigencia y minutos diarios válidos (máximo 9 horas).' }, { status: 400 })
+  if (!Number.isInteger(usuarioId) || usuarioId <= 0 || !nombre || nombre.length > 120) {
+    return NextResponse.json({ error: 'Selecciona un colaborador e indica el motivo del permiso.' }, { status: 400 })
   }
   const [personas] = await pool.query<RowDataPacket[]>(
     `SELECT u.area_id FROM usuarios u WHERE u.id = ? AND u.activo = TRUE ${esJefeDeArea(user) ? 'AND u.area_id = ?' : ''} LIMIT 1`,
@@ -47,7 +40,7 @@ export async function POST(request: Request) {
   const [resultado] = await pool.query<ResultSetHeader>(
     `INSERT INTO permisos_ausencia (usuario_id, area_id, nombre, fecha_inicio, fecha_fin, minutos_diarios, autorizado_por)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [usuarioId, personas[0].area_id, nombre, body.fecha_inicio, body.fecha_fin, minutos, user.id],
+    [usuarioId, personas[0].area_id, nombre, new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()), '9999-12-31', 540, user.id],
   )
   return NextResponse.json({ ok: true, id: resultado.insertId })
 }
