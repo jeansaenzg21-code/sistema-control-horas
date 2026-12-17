@@ -41,8 +41,9 @@ export async function crearActividad(
     const tieneServicio = await tieneColumnaServicio()
     const servicioId = presupuesto_servicio_id == null || presupuesto_servicio_id === '' ? null : Number(presupuesto_servicio_id)
     const idOperacion = normalizarIdOperacion(id_operacion)
-    const marcaInicio = validarMarcaTiempoCliente(inicio, 'hora de inicio')
-    const marcaFin = validarMarcaTiempoCliente(fin, 'hora de finalización')
+    const esBloqueConFin = fin != null && fin !== ''
+    const marcaInicio = validarMarcaTiempoCliente(inicio, 'hora de inicio', esBloqueConFin)
+    const marcaFin = validarMarcaTiempoCliente(fin, 'hora de finalización', esBloqueConFin)
 
     if (marcaInicio !== null && !marcaInicio.ok) {
       return NextResponse.json({ error: marcaInicio.error }, { status: 400 })
@@ -51,8 +52,8 @@ export async function crearActividad(
       return NextResponse.json({ error: marcaFin.error }, { status: 400 })
     }
 
-    // Un registro con hora de fin es un bloque ya trabajado (se anota al
-    // terminar la jornada). Nace cerrado y pasa directo a aprobación; no se
+    // Un registro con hora de fin es un bloque de horario definido, incluso
+    // si está programado. Nace cerrado y pasa directo a aprobación; no se
     // convierte en la actividad en curso de nadie. Sin `fin` se mantiene el
     // comportamiento clásico del cronómetro.
     const inicioCliente = marcaInicio !== null && marcaInicio.ok ? marcaInicio.fecha : null
@@ -343,7 +344,7 @@ if (subrama) {
 
       // Aplica a cronómetro y a registros cerrados. Se comprueba después de la
       // idempotencia para que un reintento móvil no cree otro registro ni falle.
-      if (esHorarioRefrigerio()) {
+      if (!esBloqueCerrado && esHorarioRefrigerio()) {
         await conexion.rollback()
         return NextResponse.json(
           { error: 'Es hora de refrigerio (1:00 p. m. a 2:00 p. m.). Podrás registrar actividades a las 2:00 p. m.' },

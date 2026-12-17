@@ -36,11 +36,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (typeof descripcion !== 'string' || descripcion.trim().length > 2000) {
       return NextResponse.json({ error: 'La descripción no es válida.' }, { status: 400 })
     }
-    const inicio = validarMarcaTiempoCliente(body.inicio, 'hora de inicio')
-    const fin = validarMarcaTiempoCliente(body.fin, 'hora de finalización')
-    if (!inicio?.ok || !fin?.ok || fin.fecha <= inicio.fecha || cruzaRefrigerio(inicio.fecha, fin.fecha)) {
-      return NextResponse.json({ error: 'Revisa el inicio y fin. El bloque debe tener duración positiva y no cruzar el refrigerio.' }, { status: 400 })
-    }
+    const inicio = validarMarcaTiempoCliente(body.inicio, 'hora de inicio', true)
+    const fin = validarMarcaTiempoCliente(body.fin, 'hora de finalización', true)
+    if (!inicio?.ok) return NextResponse.json({ error: inicio?.error ?? 'Indica una hora de inicio válida.' }, { status: 400 })
+    if (!fin?.ok) return NextResponse.json({ error: fin?.error ?? 'Indica una hora de fin válida.' }, { status: 400 })
+    if (fin.fecha <= inicio.fecha) return NextResponse.json({ error: 'La hora de fin debe ser posterior al inicio.' }, { status: 400 })
+    if (cruzaRefrigerio(inicio.fecha, fin.fecha)) return NextResponse.json({ error: 'El bloque cruza el refrigerio de 13:00 a 14:00.' }, { status: 400 })
     const tipoId = Number(body.tipo_actividad_id)
     if (!Number.isInteger(tipoId) || tipoId <= 0 || (body.facturable !== null && typeof body.facturable !== 'boolean')) {
       return NextResponse.json({ error: 'Actividad o facturabilidad inválida.' }, { status: 400 })

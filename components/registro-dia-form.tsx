@@ -14,18 +14,17 @@ import { bloqueDeActividadOutsourcing, esAreaOutsourcing, esFacturableOutsourcin
 import { RegistrarPermisoAusencia, usePermisosAusencia } from './registrar-permiso-ausencia'
 
 /**
- * Registro de un bloque de trabajo ya terminado.
+ * Registro de un bloque con inicio y fin definidos, incluso si está programado.
  *
- * Es la vía práctica para anotar la jornada al final del día sin cronómetro:
+ * Permite anotar la jornada o programar una actividad sin cronómetro:
  * se indica la hora de entrada, la de salida y el servicio, y el bloque nace
  * cerrado (pendiente de aprobación). Se puede usar aunque haya otra actividad
  * en curso y admite varios bloques para el mismo día.
  */
 export function RegistroDiaForm() {
-  const { iniciarActividad, enRefrigerio } = useActividad()
+  const { iniciarActividad } = useActividad()
   const { usuario } = useAuth()
   const [fecha, setFecha] = useState('')
-  const [hoy, setHoy] = useState('')
   const [horaInicio, setHoraInicio] = useState('')
   const [horaFin, setHoraFin] = useState('')
   const [tipoActividadId, setTipoActividadId] = useState<number | ''>('')
@@ -45,7 +44,6 @@ export function RegistroDiaForm() {
 
   useEffect(() => {
     const actual = fechaLocalISO(new Date())
-    setHoy(actual)
     setFecha(actual)
   }, [])
 
@@ -84,16 +82,12 @@ export function RegistroDiaForm() {
     && cruzaRefrigerio(new Date(`${fecha}T${horaInicio}:00`), new Date(`${fecha}T${horaFin}:00`))
 
   const puedeEnviar =
-    tipoActividadId !== '' && (!esOutsourcing || bloqueOutsourcing !== null) && fecha !== '' && horaInicio !== '' && horaFin !== '' && !finInvalido && !cruzaHorarioRefrigerio && !enRefrigerio && !cargando
+    tipoActividadId !== '' && (!esOutsourcing || bloqueOutsourcing !== null) && fecha !== '' && horaInicio !== '' && horaFin !== '' && !finInvalido && !cruzaHorarioRefrigerio && !cargando
 
   const manejarEnvio = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!usuario) return
     setMensaje(null)
-    if (enRefrigerio) {
-      setMensaje({ tipo: 'error', texto: 'Es hora de refrigerio. Podrás registrar a las 2:00 p. m.' })
-      return
-    }
     if (cruzaHorarioRefrigerio) {
       setMensaje({ tipo: 'error', texto: 'El bloque incluye el refrigerio fijo de 1:00 p. m. a 2:00 p. m. Separa el tiempo trabajado.' })
       return
@@ -159,7 +153,6 @@ export function RegistroDiaForm() {
           <input
             type="date"
             value={fecha}
-            max={hoy}
             onChange={(e) => setFecha(e.target.value)}
             required
             className="w-full cursor-pointer rounded-lg border border-border bg-background px-3 py-2.5 text-sm text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/50 hover:border-[#7c3aed]/50"
@@ -327,9 +320,7 @@ export function RegistroDiaForm() {
       <div className="flex flex-col gap-3 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Clock size={14} />
-          {enRefrigerio ? (
-            'Refrigerio fijo de 1:00 p. m. a 2:00 p. m. No se pueden registrar actividades.'
-          ) : duracion ? (
+          {duracion ? (
             <>
               Duración del bloque: <span className="font-semibold text-foreground">{duracion}</span>
             </>

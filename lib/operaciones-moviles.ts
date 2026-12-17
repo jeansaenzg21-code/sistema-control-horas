@@ -26,7 +26,7 @@ export type ResultadoMarcaTiempo =
 
 // Valida una hora enviada por el cliente. Se usa NOW() del servidor cuando el
 // cliente no envía nada, de modo que el sistema web sigue siendo la referencia.
-export function validarMarcaTiempoCliente(valor: unknown, etiqueta: string): ResultadoMarcaTiempo | null {
+export function validarMarcaTiempoCliente(valor: unknown, etiqueta: string, permitirFuturo = false): ResultadoMarcaTiempo | null {
   if (valor == null || valor === '') return null
   if (typeof valor !== 'string') {
     return { ok: false, error: `La ${etiqueta} no es válida.` }
@@ -36,7 +36,7 @@ export function validarMarcaTiempoCliente(valor: unknown, etiqueta: string): Res
   if (Number.isNaN(fecha.getTime())) {
     return { ok: false, error: `La ${etiqueta} no es válida.` }
   }
-  if (fecha.getTime() > Date.now() + TOLERANCIA_FUTURO_MS) {
+  if (!permitirFuturo && fecha.getTime() > Date.now() + TOLERANCIA_FUTURO_MS) {
     return { ok: false, error: `La ${etiqueta} no puede estar en el futuro.` }
   }
   // No se pone tope de antigüedad hacia el pasado: se permite registrar horas de
