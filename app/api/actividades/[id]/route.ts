@@ -61,9 +61,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (Number(actividad.usuario_id) !== user.id) return NextResponse.json({ error: 'Solo puedes editar tus propios registros.' }, { status: 403 })
     if (actividad.estado !== 'PENDIENTE_APROBACION') return NextResponse.json({ error: 'Este registro ya no está pendiente de aprobación.' }, { status: 409 })
     if (!actividad.fin) return NextResponse.json({ error: 'El registro no está finalizado.' }, { status: 409 })
-    if ((fin.fecha.getTime() - inicio.fecha.getTime()) / 1000 <= Number(actividad.segundos_pausa)) {
-      return NextResponse.json({ error: 'El nuevo horario debe durar más que las pausas ya registradas.' }, { status: 400 })
-    }
     if (await columnaExiste('registros_permiso_ausencia', 'id')) {
       const [cruces] = await conexion.query<RowDataPacket[]>(
         `SELECT id FROM registros_permiso_ausencia WHERE usuario_id = ? AND inicio < ? AND fin > ? LIMIT 1`,
@@ -83,6 +80,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (esAreaOutsourcing(actividad.area_nombre) && (!bloque || body.facturable !== esFacturableOutsourcing(bloque))) {
       return NextResponse.json({ error: 'La facturabilidad debe coincidir con el bloque de Outsourcing.' }, { status: 400 })
     }
+    // Al guardar un horario manual, el intervalo elegido sustituye la medición
+    // del cronómetro. Sus pausas anteriores no deben descontarse una segunda vez.
+    await conexion.query('DELETE FROM pausas WHERE actividad_id = ?', [id])
     const [actualizada] = await conexion.query<ResultSetHeader>(
       `UPDATE actividades SET descripcion = ?, inicio = ?, fin = ?, tipo_actividad_id = ?, facturable = ?
        WHERE id = ? AND usuario_id = ? AND estado = 'PENDIENTE_APROBACION'`,
@@ -93,6 +93,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     conexion.release()
     conexion = null
     notifyActivityChange(user.id)
+    await registrarAuditoria({
+      usuarioId: user.id,
+      accion: 'EDITAR_ACTIVIDAD_PENDIENTE',
+      entidad: 'actividad',
+      entidadId: id,
+      antes: { inicio: actividad.inicio, fin: actividad.fin, segundos_pausa: Number(actividad.segundos_pausa) },
+      despues: { inicio: inicio.fecha, fin: fin.fecha, descripcion: descripcion.trim(), tipo_actividad_id: tipoId, facturable: body.facturable, segundos_pausa: 0 },
+    })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('Error al editar actividad pendiente:', error)
